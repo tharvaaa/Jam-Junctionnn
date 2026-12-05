@@ -96,14 +96,65 @@ function buildBookingStartEndISO(booking: Booking): {
   };
 }
 
+export async function sendCustomEmailViaGmail(params: {
+  to: string[];
+  subject: string;
+  body: string;
+  accessToken?: string;
+}): Promise<void> {
+  let token = params.accessToken || getCachedWorkspaceToken();
+  if (!token) {
+    token = await refreshWorkspaceAccessToken();
+  }
+
+  const cleanRecipients = Array.from(
+    new Set(
+      params.to
+        .map((email) => email.trim())
+        .filter((email) => email.length > 0 && email.includes("@"))
+    )
+  );
+  const recipients = (cleanRecipients.length > 0 ? cleanRecipients : [...ALLOWED_ADMIN_EMAILS]).join(", ");
+  const encodedSubject = `=?UTF-8?B?${toBase64Utf8(params.subject)}?=`;
+  const normalizedBody = params.body.replace(/\r?\n/g, "\r\n");
+
+  const rawEmail = [
+    `To: ${recipients}`,
+    `Subject: ${encodedSubject}`,
+    `MIME-Version: 1.0`,
+    `Content-Type: text/plain; charset="UTF-8"`,
+    `Content-Transfer-Encoding: base64`,
+    ``,
+    toBase64Utf8(normalizedBody)
+  ].join("\r\n");
+
+  const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      raw: toBase64UrlUtf8(rawEmail)
+    })
+  });
+
+  if (res.status === 401) {
+    clearCachedWorkspaceToken();
+    throw new Error("Gmail authorization expired. Please click 'Sync Gmail & Cal' to reconnect.");
+  }
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new Error(`Gmail API error (${res.status}): ${errBody || res.statusText}`);
+  }
+}
+
 export async function sendBookingViaGmail(
   booking: Booking,
   accessToken: string
 ): Promise<void> {
-  const recipients = ALLOWED_ADMIN_EMAILS.join(", ");
   const subjectText = `JAM JUNCTION Booking: ${booking.clientName} (${booking.date}, ${booking.timeSlot})`;
-  const encodedSubject = `=?UTF-8?B?${toBase64Utf8(subjectText)}?=`;
-
   const bodyLines = [
     `New Studio Booking Confirmed — JAM JUNCTION`,
     ``,
@@ -116,40 +167,15 @@ export async function sendBookingViaGmail(
     `Hourly Rate: ₹${booking.finalRate}/hr`,
     `Total Amount: ₹${booking.totalAmount.toLocaleString()}`,
     ``,
-    `Synced automatically to authorized studio Gmail accounts & Google Calendar.`
+    `Synced to both studio Gmail accounts (${ALLOWED_ADMIN_EMAILS.join(" & ")}) and Google Calendar.`
   ];
 
-  const bodyPlain = bodyLines.join("\r\n");
-  const rawEmail = [
-    `To: ${recipients}`,
-    `Subject: ${encodedSubject}`,
-    `MIME-Version: 1.0`,
-    `Content-Type: text/plain; charset="UTF-8"`,
-    `Content-Transfer-Encoding: base64`,
-    ``,
-    toBase64Utf8(bodyPlain)
-  ].join("\r\n");
-
-  const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      raw: toBase64UrlUtf8(rawEmail)
-    })
+  await sendCustomEmailViaGmail({
+    to: [...ALLOWED_ADMIN_EMAILS],
+    subject: subjectText,
+    body: bodyLines.join("\n"),
+    accessToken
   });
-
-  if (res.status === 401) {
-    clearCachedWorkspaceToken();
-    throw new Error("Gmail authorization expired. Please reconnect Google.");
-  }
-
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => "");
-    throw new Error(`Gmail API error (${res.status}): ${errBody || res.statusText}`);
-  }
 }
 
 export async function createBookingCalendarEvent(
@@ -167,7 +193,8 @@ export async function createBookingCalendarEvent(
       `Session Type: ${booking.type}`,
       `Time Slot: ${booking.timeSlot} (${booking.hours} hrs)`,
       `Rate: ₹${booking.finalRate}/hr`,
-      `Total Bill: ₹${booking.totalAmount.toLocaleString()}`
+      `Total Bill: ₹${booking.totalAmount.toLocaleString()}`,
+      `Studio Owners: ${ALLOWED_ADMIN_EMAILS.join(", ")}`
     ].join("\n"),
     start: {
       dateTime: startDateTime,
@@ -178,6 +205,8 @@ export async function createBookingCalendarEvent(
       timeZone
     },
     attendees: ALLOWED_ADMIN_EMAILS.map((email) => ({ email })),
+    guestsCanModify: true,
+    guestsCanInviteOthers: true,
     reminders: {
       useDefault: true
     }
@@ -197,7 +226,7 @@ export async function createBookingCalendarEvent(
 
   if (res.status === 401) {
     clearCachedWorkspaceToken();
-    throw new Error("Google Calendar authorization expired. Please reconnect Google.");
+    throw new Error("Google Calendar authorization expired. Please click 'Sync Gmail & Cal' to reconnect.");
   }
 
   if (!res.ok) {

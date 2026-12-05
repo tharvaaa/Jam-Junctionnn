@@ -21,12 +21,14 @@ import {
   CartesianGrid, 
   Cell 
 } from "recharts";
-import { auth, db, setDoc, doc } from "../firebase";
+import { ALLOWED_ADMIN_EMAILS, getCachedWorkspaceToken } from "../firebase";
+import { sendCustomEmailViaGmail } from "../services/googleWorkspace";
 
 interface RevenueAnalyticsProps {
   bookings: Booking[];
   onSendEmailLog: (log: EmailLog) => void;
   userEmail: string;
+  onWorkspaceTokenChange?: (connected: boolean) => void;
 }
 
 interface DailyIncomeItem {
@@ -43,13 +45,13 @@ interface DailyIncomeItem {
   isToday: boolean;
 }
 
-export default function RevenueAnalytics({ bookings, onSendEmailLog, userEmail }: RevenueAnalyticsProps) {
+export default function RevenueAnalytics({ bookings, onSendEmailLog, onWorkspaceTokenChange }: RevenueAnalyticsProps) {
   // Chart visualization display settings
   const [chartMode, setChartMode] = useState<"stacked" | "total">("stacked");
 
   // Share Analytics Modal & Dispatch States
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
-  const [recipientEmail, setRecipientEmail] = useState(userEmail || "narkhedeatharva2106@gmail.com");
+  const [recipientEmail, setRecipientEmail] = useState(ALLOWED_ADMIN_EMAILS.join(", "));
   const [isSharing, setIsSharing] = useState(false);
   const [shareSuccess, setShareSuccess] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
@@ -282,57 +284,62 @@ All metrics synced across owner accounts.
     return reportBody.trim();
   };
 
-  // Dispatch full monthly analytics report to email
+  // Dispatch full monthly analytics report via real Gmail API to both authorized owners
   const handleShareAnalytics = async () => {
     if (isSharing) return;
     setIsSharing(true);
     setShareSuccess(false);
-    setShareProgressMsg("Compiling full monthly booking ledger and revenue audit...");
+    setShareProgressMsg("Sending monthly statement via Gmail to both studio accounts...");
 
     const formattedMonth = formatMonthTitle(selectedMonth);
     const reportText = generateMonthlyAuditReport();
     const mailId = "report_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8);
+    const recipientsList = recipientEmail
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const recipientsLabel = (recipientsList.length > 0 ? recipientsList : [...ALLOWED_ADMIN_EMAILS]).join(", ");
+    const subject = `📊 JAM JUNCTION - ${formattedMonth} Monthly Financial & Bookings Statement`;
+
+    let status: "sent" | "failed" = "sent";
+    let errorDetail = "";
+
+    try {
+      await sendCustomEmailViaGmail({
+        to: recipientsList.length > 0 ? recipientsList : [...ALLOWED_ADMIN_EMAILS],
+        subject,
+        body: reportText
+      });
+      onWorkspaceTokenChange?.(!!getCachedWorkspaceToken());
+    } catch (err: unknown) {
+      status = "failed";
+      errorDetail = err instanceof Error ? err.message : "Gmail send failed.";
+      onWorkspaceTokenChange?.(!!getCachedWorkspaceToken());
+    }
 
     const emailLog: EmailLog = {
       id: mailId,
-      recipient: recipientEmail,
-      subject: `📊 JAM JUNCTION - ${formattedMonth} Monthly Financial & Bookings Statement`,
-      body: reportText,
+      recipient: recipientsLabel,
+      subject,
+      body: errorDetail ? `${reportText}\n\nDispatch Note: ${errorDetail}` : reportText,
       type: "report",
       timestamp: new Date().toISOString(),
-      status: "sent"
+      status
     };
 
-    // Simulate SSL dispatch stages and save to Firestore
-    setTimeout(async () => {
-      setShareProgressMsg("Connecting to studio mail dispatch queue...");
-      if (auth.currentUser) {
-        try {
-          await setDoc(doc(db, "mail", mailId), {
-            to: recipientEmail,
-            subject: emailLog.subject,
-            body: emailLog.body,
-            month: selectedMonth,
-            totalRevenue,
-            totalSessions,
-            totalHours,
-            status: "sent",
-            createdAt: new Date().toISOString()
-          });
-        } catch (err) {
-          console.warn("Firestore mail write warning:", err);
-        }
-      }
+    onSendEmailLog(emailLog);
+    setIsSharing(false);
 
-      onSendEmailLog(emailLog);
-      setIsSharing(false);
+    if (status === "sent") {
       setShareSuccess(true);
-      setShareProgressMsg(`✓ Statement dispatched to ${recipientEmail}`);
-      
+      setShareProgressMsg(`✓ Statement sent via Gmail to ${recipientsLabel}`);
       setTimeout(() => {
         setShareSuccess(false);
       }, 6000);
-    }, 1000);
+    } else {
+      setShareSuccess(false);
+      setShareProgressMsg(`Could not send Gmail: ${errorDetail}`);
+    }
   };
 
   // Copy full report text
@@ -568,11 +575,11 @@ All metrics synced across owner accounts.
               <div className="relative">
                 <Mail className="absolute left-3.5 top-3.5 h-4 w-4 text-purple-400" />
                 <input
-                  type="email"
+                  type="text"
                   value={recipientEmail}
                   onChange={(e) => setRecipientEmail(e.target.value)}
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl text-sm font-mono text-white border input-interactive"
-                  placeholder="narkhedeatharva2106@gmail.com"
+                  placeholder={ALLOWED_ADMIN_EMAILS.join(", ")}
                 />
               </div>
             </div>

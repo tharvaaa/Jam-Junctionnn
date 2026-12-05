@@ -12,6 +12,8 @@ import {
   Phone, Radio, MessageSquare
 } from "lucide-react";
 import LiveCountdown from "./LiveCountdown";
+import { ALLOWED_ADMIN_EMAILS, getCachedWorkspaceToken } from "../firebase";
+import { sendCustomEmailViaGmail } from "../services/googleWorkspace";
 
 interface LogTimelineProps {
   emailLogs: EmailLog[];
@@ -20,6 +22,7 @@ interface LogTimelineProps {
   supervisorEmail: string;
   onClearAllLogs: () => void;
   onUpdateBookingStatus?: (id: string, newStatus: any, updates?: Partial<Booking>) => void;
+  onWorkspaceTokenChange?: (connected: boolean) => void;
 }
 
 export default function LogTimeline({ 
@@ -28,13 +31,15 @@ export default function LogTimeline({
   onSendEmailLog, 
   supervisorEmail, 
   onClearAllLogs,
-  onUpdateBookingStatus 
+  onUpdateBookingStatus,
+  onWorkspaceTokenChange
 }: LogTimelineProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("All");
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isSendingTest, setIsSendingTest] = useState(false);
+  const [showTestConfirm, setShowTestConfirm] = useState(false);
   const [testSentMessage, setTestSentMessage] = useState<string | null>(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
@@ -119,28 +124,51 @@ export default function LogTimeline({
     setTimeout(() => setCopiedId(null), 2500);
   };
 
-  const handleDispatchTestAlert = () => {
+  const handleDispatchTestAlert = async () => {
     if (isSendingTest) return;
     setIsSendingTest(true);
+    setShowTestConfirm(false);
     setTestSentMessage(null);
 
-    setTimeout(() => {
-      const testLog: EmailLog = {
-        id: "test_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8),
-        recipient: supervisorEmail,
-        clientName: "System Alert",
-        subject: `⚡ JAM JUNCTION - Test Alert Signal [${new Date().toLocaleTimeString()}]`,
-        body: `Test signal verified for studio supervisor ${supervisorEmail}.\n\nClient / Band Name: System Diagnostic Verification\nTimestamp: ${new Date().toISOString()}\nStatus: Verified`,
-        type: "reminder",
-        timestamp: new Date().toISOString(),
-        status: "sent"
-      };
+    const recipientsStr = ALLOWED_ADMIN_EMAILS.join(", ");
+    const subject = `⚡ JAM JUNCTION - Dual-Owner Gmail Sync Test [${new Date().toLocaleTimeString()}]`;
+    const body = `Gmail sync verification triggered by ${supervisorEmail}.\n\nBoth authorized studio accounts (${recipientsStr}) are synced for JAM JUNCTION booking emails and Google Calendar invites.\n\nTimestamp: ${new Date().toISOString()}`;
 
-      onSendEmailLog(testLog);
-      setIsSendingTest(false);
-      setTestSentMessage(`✓ Test dispatch alert logged`);
-      setTimeout(() => setTestSentMessage(null), 4000);
-    }, 800);
+    let status: "sent" | "failed" = "sent";
+    let errDetail = "";
+
+    try {
+      await sendCustomEmailViaGmail({
+        to: [...ALLOWED_ADMIN_EMAILS],
+        subject,
+        body
+      });
+      onWorkspaceTokenChange?.(!!getCachedWorkspaceToken());
+    } catch (err: unknown) {
+      status = "failed";
+      errDetail = err instanceof Error ? err.message : "Gmail dispatch failed.";
+      onWorkspaceTokenChange?.(!!getCachedWorkspaceToken());
+    }
+
+    const testLog: EmailLog = {
+      id: "test_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8),
+      recipient: recipientsStr,
+      clientName: "System Alert",
+      subject,
+      body: errDetail ? `${body}\n\nError: ${errDetail}` : body,
+      type: "reminder",
+      timestamp: new Date().toISOString(),
+      status
+    };
+
+    onSendEmailLog(testLog);
+    setIsSendingTest(false);
+    setTestSentMessage(
+      status === "sent"
+        ? `✓ Test email sent via Gmail to ${recipientsStr}`
+        : `Could not send test email: ${errDetail}`
+    );
+    setTimeout(() => setTestSentMessage(null), 5500);
   };
 
   const totalConfirmations = emailLogs.filter(l => l.type === "confirmation").length;
@@ -204,23 +232,44 @@ export default function LogTimeline({
             </button>
           )}
 
-          <button
-            onClick={handleDispatchTestAlert}
-            disabled={isSendingTest}
-            className="flex-1 md:flex-none cursor-pointer bg-gradient-to-r from-purple-600 via-indigo-600 to-pink-600 hover:opacity-90 text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-all duration-300 hover:scale-[1.02]"
-          >
-            {isSendingTest ? (
-              <>
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                <span>Broadcasting...</span>
-              </>
-            ) : (
-              <>
-                <Send className="h-3.5 w-3.5" />
-                <span>Dispatch Test Alert</span>
-              </>
-            )}
-          </button>
+          {showTestConfirm ? (
+            <div className="flex items-center gap-2 bg-purple-950/50 border border-purple-500/50 p-1.5 rounded-xl animate-fadeIn">
+              <span className="text-[11px] text-purple-200 font-bold px-1.5">
+                Email both owners via Gmail?
+              </span>
+              <button
+                onClick={handleDispatchTestAlert}
+                disabled={isSendingTest}
+                className="px-2.5 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-bold uppercase transition-all cursor-pointer"
+              >
+                Send Now
+              </button>
+              <button
+                onClick={() => setShowTestConfirm(false)}
+                className="px-2 py-1 bg-white/10 hover:bg-white/20 text-gray-300 rounded-lg text-xs font-bold transition-all cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => setShowTestConfirm(true)}
+              disabled={isSendingTest}
+              className="flex-1 md:flex-none cursor-pointer bg-gradient-to-r from-purple-600 via-indigo-600 to-pink-600 hover:opacity-90 text-white px-4 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-all duration-300 hover:scale-[1.02]"
+            >
+              {isSendingTest ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  <span>Sending via Gmail...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="h-3.5 w-3.5" />
+                  <span>Test Dual Gmail Sync</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 

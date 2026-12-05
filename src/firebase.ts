@@ -4,23 +4,23 @@
  */
 
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { 
-  getAuth, 
+import {
+  getAuth,
   GoogleAuthProvider,
   signInWithPopup,
   signInWithCredential,
   signOut,
   onAuthStateChanged,
-  User 
+  User
 } from "firebase/auth";
-import { 
-  getFirestore, 
-  doc, 
-  getDocFromServer, 
-  collection, 
-  setDoc, 
-  updateDoc, 
-  deleteDoc, 
+import {
+  getFirestore,
+  doc,
+  getDocFromServer,
+  collection,
+  setDoc,
+  updateDoc,
+  deleteDoc,
   onSnapshot,
   addDoc,
   getDocs,
@@ -31,6 +31,8 @@ import firebaseConfig from "../firebase-applet-config.json";
 
 interface GoogleTokenResponse {
   access_token?: string;
+  scope?: string;
+  expires_in?: number;
   error?: string;
   error_description?: string;
 }
@@ -38,6 +40,7 @@ interface GoogleTokenResponse {
 interface GoogleTokenClientConfig {
   client_id: string;
   scope: string;
+  include_granted_scopes?: boolean;
   prompt?: string;
   hint?: string;
   callback: (response: GoogleTokenResponse) => void;
@@ -58,8 +61,23 @@ declare global {
   }
 }
 
+export interface GoogleLoginResult {
+  user: User | null;
+  email: string;
+  accessToken: string | null;
+  cloudSynced: boolean;
+  firebaseNotice?: string;
+}
+
+const resolvedFirebaseConfig = {
+  ...firebaseConfig,
+  apiKey:
+    (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_FIREBASE_API_KEY ||
+    firebaseConfig.apiKey
+};
+
 // Initialize Firebase App
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+const app = getApps().length === 0 ? initializeApp(resolvedFirebaseConfig) : getApp();
 
 // CRITICAL: Initialize Firestore with firestoreDatabaseId as specified in Firebase guidelines
 const firestoreDatabaseId =
@@ -107,12 +125,12 @@ export function clearCachedWorkspaceToken(): void {
 
 // Error Handling Specification as required by Firebase skill
 export enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
+  CREATE = "create",
+  UPDATE = "update",
+  DELETE = "delete",
+  LIST = "list",
+  GET = "get",
+  WRITE = "write"
 }
 
 export interface FirestoreErrorInfo {
@@ -132,7 +150,11 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function logFirestoreError(error: unknown, operationType: OperationType, path: string | null): FirestoreErrorInfo {
+export function logFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): FirestoreErrorInfo {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -141,19 +163,24 @@ export function logFirestoreError(error: unknown, operationType: OperationType, 
       emailVerified: auth.currentUser?.emailVerified,
       isAnonymous: auth.currentUser?.isAnonymous,
       tenantId: auth.currentUser?.tenantId,
-      providerInfo: auth.currentUser?.providerData?.map(provider => ({
-        providerId: provider.providerId,
-        email: provider.email,
-      })) || []
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email
+        })) || []
     },
     operationType,
     path
   };
-  console.warn('Firestore Error:', errInfo.operationType, errInfo.path, errInfo.error);
+  console.error("Firestore Error: ", JSON.stringify(errInfo));
   return errInfo;
 }
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
   const errInfo = logFirestoreError(error, operationType, path);
   throw new Error(JSON.stringify(errInfo));
 }
@@ -161,10 +188,10 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 // Startup connection verification
 export async function testConnection(): Promise<boolean> {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await getDocFromServer(doc(db, "test", "connection"));
     return true;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
+    if (error instanceof Error && error.message.includes("the client is offline")) {
       console.error("Please check your Firebase configuration: client is offline.");
       return false;
     }
@@ -172,7 +199,7 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
-// Load Google Identity Services directly (bypasses Firebase authDomain/popup handler)
+// Load Google Identity Services directly (bypasses Firebase authDomain popup restrictions)
 export function preloadGoogleIdentityServices(): Promise<void> {
   if (typeof window === "undefined") {
     return Promise.reject(new Error("Browser environment required."));
@@ -232,6 +259,7 @@ async function requestDirectGoogleToken(options?: {
     const client = oauth2.initTokenClient({
       client_id: clientId,
       scope: GOOGLE_LOGIN_SCOPES,
+      include_granted_scopes: true,
       prompt: options?.prompt ?? "select_account",
       hint: options?.hint,
       callback: (response) => {
@@ -276,12 +304,94 @@ async function fetchGoogleUserInfo(accessToken: string): Promise<{
   return res.json();
 }
 
-export async function loginWithGoogle(): Promise<{ user: User; accessToken: string | null }> {
+function getFirebaseErrorMessage(err: unknown): string {
+  const code =
+    typeof err === "object" && err !== null && "code" in err
+      ? String((err as { code?: unknown }).code)
+      : "";
+  const msg = err instanceof Error ? err.message : String(err);
+
+  if (
+    code.includes("api-key-not-valid") ||
+    msg.toLowerCase().includes("api key expired") ||
+    msg.toLowerCase().includes("api_key_invalid")
+  ) {
+    return "Firebase API key for project gen-lang-client-0723380216 has expired. Renew the browser API key in Google Cloud Console to re-enable Firestore cloud sync.";
+  }
+  if (code === "auth/unauthorized-domain") {
+    const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
+    return `Domain "${host}" is not added under Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  return msg || "Firebase cloud sync could not connect.";
+}
+
+/**
+ * Primary Google Auth login flow:
+ * 1. Opens Google Identity Services OAuth popup directly on the user click (never blocked by chained awaits)
+ *    with Gmail + Google Calendar scopes so both studio owners get immediate Workspace sync.
+ * 2. Verifies the returned Google account email against ALLOWED_ADMIN_EMAILS via Google UserInfo.
+ * 3. Exchanges the Google access token with Firebase Auth (signInWithCredential) to enable real-time Firestore sync.
+ *    If Firebase Auth fails (e.g., expired project API key), the verified owner still signs in with Gmail/Calendar
+ *    active and receives a clear notice about renewing the Firebase API key.
+ */
+export async function loginWithGoogle(): Promise<GoogleLoginResult> {
+  const hasGisClient = !!(firebaseConfig as { oAuthClientId?: string }).oAuthClientId;
+
+  if (hasGisClient) {
+    const accessToken = await requestDirectGoogleToken({ prompt: "select_account" });
+    const profile = await fetchGoogleUserInfo(accessToken);
+
+    if (!profile.email || !isAllowedAdminEmail(profile.email) || !profile.email_verified) {
+      cachedWorkspaceToken = null;
+      await signOut(auth).catch(() => {});
+      throw new Error(
+        `Access Denied: "${profile.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+      );
+    }
+
+    cachedWorkspaceToken = accessToken;
+
+    try {
+      const credential = GoogleAuthProvider.credential(null, accessToken);
+      const cred = await signInWithCredential(auth, credential);
+
+      if (!isAllowedAdminEmail(cred.user.email) || !cred.user.emailVerified) {
+        cachedWorkspaceToken = null;
+        await signOut(auth).catch(() => {});
+        throw new Error(
+          `Access Denied: "${cred.user.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+        );
+      }
+
+      return {
+        user: cred.user,
+        email: cred.user.email || profile.email,
+        accessToken: cachedWorkspaceToken,
+        cloudSynced: true
+      };
+    } catch (firebaseErr: unknown) {
+      if (firebaseErr instanceof Error && firebaseErr.message.startsWith("Access Denied:")) {
+        throw firebaseErr;
+      }
+      console.warn("Firebase Auth credential exchange warning:", firebaseErr);
+      return {
+        user: null,
+        email: profile.email,
+        accessToken: cachedWorkspaceToken,
+        cloudSynced: false,
+        firebaseNotice: getFirebaseErrorMessage(firebaseErr)
+      };
+    }
+  }
+
+  // Fallback to Firebase signInWithPopup with Workspace scopes if no GIS OAuth client ID is configured
   const provider = new GoogleAuthProvider();
+  WORKSPACE_SCOPES.forEach((scope) => provider.addScope(scope));
   provider.setCustomParameters({ prompt: "select_account" });
 
   try {
     const cred = await signInWithPopup(auth, provider);
+    const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
 
     if (!isAllowedAdminEmail(cred.user.email) || !cred.user.emailVerified) {
       const rejectedEmail = cred.user.email || "Unknown account";
@@ -292,87 +402,30 @@ export async function loginWithGoogle(): Promise<{ user: User; accessToken: stri
       );
     }
 
-    return { user: cred.user, accessToken: cachedWorkspaceToken };
+    cachedWorkspaceToken = oauthCred?.accessToken || null;
+    return {
+      user: cred.user,
+      email: cred.user.email || ADMIN_EMAIL,
+      accessToken: cachedWorkspaceToken,
+      cloudSynced: true
+    };
   } catch (err: unknown) {
     const code =
       typeof err === "object" && err !== null && "code" in err
         ? String((err as { code?: unknown }).code)
         : "";
-
     if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
       throw new Error("Sign-in window was closed before completing authentication.");
     }
     if (code === "auth/popup-blocked") {
       throw new Error("Google sign-in popup was blocked. Please allow popups and try again.");
     }
-
-    // Fallback to Google Identity Services direct token flow when Firebase popup handler cannot run on this origin
-    if (
-      code === "auth/unauthorized-domain" ||
-      code === "auth/operation-not-supported-in-this-environment"
-    ) {
-      try {
-        const accessToken = await requestDirectGoogleToken({ prompt: "select_account" });
-        const profile = await fetchGoogleUserInfo(accessToken);
-
-        if (!isAllowedAdminEmail(profile.email) || !profile.email_verified) {
-          cachedWorkspaceToken = null;
-          await signOut(auth).catch(() => {});
-          throw new Error(
-            `Access Denied: "${profile.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
-          );
-        }
-
-        const credential = GoogleAuthProvider.credential(null, accessToken);
-        const cred = await signInWithCredential(auth, credential);
-
-        if (!isAllowedAdminEmail(cred.user.email) || !cred.user.emailVerified) {
-          cachedWorkspaceToken = null;
-          await signOut(auth).catch(() => {});
-          throw new Error(
-            `Access Denied: "${cred.user.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
-          );
-        }
-
-        cachedWorkspaceToken = accessToken;
-        return { user: cred.user, accessToken: cachedWorkspaceToken };
-      } catch (fallbackErr: unknown) {
-        if (fallbackErr instanceof Error && fallbackErr.message.startsWith("Access Denied:")) {
-          throw fallbackErr;
-        }
-        const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
-        throw new Error(
-          `This preview domain (${host}) is not authorized in your Firebase project yet. Add it under Firebase Console → Authentication → Settings → Authorized domains, or click "Login Later" to continue.`
-        );
-      }
-    }
-
-    if (code === "auth/configuration-not-found" || code === "auth/operation-not-allowed") {
-      throw new Error(
-        'Google Sign-In is not enabled in the Firebase project yet. Enable it in Firebase Console → Authentication → Sign-in method, or click "Login Later" to continue.'
-      );
-    }
-    if (code === "auth/invalid-api-key" || code === "auth/api-key-not-valid.-please-pass-a-valid-api-key.") {
-      throw new Error(
-        'Firebase API key is invalid or restricted for this domain. Check firebase-applet-config.json or click "Login Later" to continue.'
-      );
-    }
-    if (code === "auth/network-request-failed") {
-      throw new Error("Network error while contacting Google Sign-In. Please check your connection or click \"Login Later\".");
-    }
-    if (code === "auth/internal-error") {
-      throw new Error("Google authentication could not complete in this browser frame. Allow popups/third-party cookies or click \"Login Later\".");
-    }
-
-    if (err instanceof Error) {
-      throw err;
-    }
-    throw new Error("Google authentication failed. Please try again.");
+    throw new Error(getFirebaseErrorMessage(err));
   }
 }
 
-export async function refreshWorkspaceAccessToken(): Promise<string> {
-  const currentEmail = auth.currentUser?.email || undefined;
+export async function refreshWorkspaceAccessToken(hintEmail?: string): Promise<string> {
+  const currentEmail = hintEmail || auth.currentUser?.email || undefined;
   const accessToken = await requestDirectGoogleToken({
     prompt: "select_account",
     hint: currentEmail
@@ -395,12 +448,12 @@ export async function refreshWorkspaceAccessToken(): Promise<string> {
 
 export async function logoutAdmin(): Promise<void> {
   cachedWorkspaceToken = null;
-  await signOut(auth);
+  await signOut(auth).catch(() => {});
 }
 
 export type { User };
 
-export { 
+export {
   onAuthStateChanged,
   collection,
   doc,
