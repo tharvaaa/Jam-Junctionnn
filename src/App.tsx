@@ -26,7 +26,7 @@ import {
   onSnapshot, 
   query,
   limit,
-  handleFirestoreError, 
+  logFirestoreError, 
   OperationType,
   ADMIN_EMAIL,
   ALLOWED_ADMIN_EMAILS,
@@ -42,7 +42,7 @@ import {
 
 import { 
   Calendar, Sliders, IndianRupee, BookOpen, 
-  Mail, RefreshCw, LogOut, Loader2
+  Mail, RefreshCw, LogOut, LogIn, Loader2
 } from "lucide-react";
 
 function getLegalPageFromLocation(): "privacy" | "terms" | null {
@@ -107,6 +107,14 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [skippedAuth, setSkippedAuth] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return sessionStorage.getItem("jam_junction_login_later") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [hasWorkspaceToken, setHasWorkspaceToken] = useState<boolean>(() => !!getCachedWorkspaceToken());
 
   const supervisorEmail = currentUser?.email || ADMIN_EMAIL;
@@ -177,6 +185,12 @@ export default function App() {
     try {
       const { user, accessToken } = await loginWithGoogle();
       setCurrentUser(user);
+      setSkippedAuth(false);
+      try {
+        sessionStorage.removeItem("jam_junction_login_later");
+      } catch {
+        // Ignore storage errors
+      }
       setHasWorkspaceToken(!!accessToken);
       showToast(`Signed in as ${user.email}`, "success");
     } catch (err: unknown) {
@@ -184,6 +198,17 @@ export default function App() {
     } finally {
       setAuthLoading(false);
     }
+  };
+
+  const handleLoginLater = () => {
+    setAuthError(null);
+    setSkippedAuth(true);
+    try {
+      sessionStorage.setItem("jam_junction_login_later", "1");
+    } catch {
+      // Ignore storage errors
+    }
+    showToast("Continuing without login. Changes are saved locally in this browser.", "info");
   };
 
   const handleLogout = async () => {
@@ -194,6 +219,12 @@ export default function App() {
     }
     setCurrentUser(null);
     setHasWorkspaceToken(false);
+    setSkippedAuth(false);
+    try {
+      sessionStorage.removeItem("jam_junction_login_later");
+    } catch {
+      // Ignore storage errors
+    }
     setAuthError(null);
   };
 
@@ -243,7 +274,7 @@ export default function App() {
         setBookings(loaded);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, bookingsPath);
+        logFirestoreError(error, OperationType.LIST, bookingsPath);
       }
     );
 
@@ -260,7 +291,7 @@ export default function App() {
         setNotes(loadedNotes);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, notesPath);
+        logFirestoreError(error, OperationType.LIST, notesPath);
       }
     );
 
@@ -304,7 +335,7 @@ export default function App() {
         setEmailLogs(loadedLogs);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, mailPath);
+        logFirestoreError(error, OperationType.LIST, mailPath);
       }
     );
 
@@ -321,7 +352,7 @@ export default function App() {
     const mailPath = "mail";
     try {
       let dispatchErrors: string[] = [];
-      if ((syncOptions.sendGmail || syncOptions.addCalendar) && !getCachedWorkspaceToken()) {
+      if (isCloudAuthed && (syncOptions.sendGmail || syncOptions.addCalendar) && !getCachedWorkspaceToken()) {
         try {
           await refreshWorkspaceAccessToken();
           setHasWorkspaceToken(true);
@@ -430,7 +461,8 @@ export default function App() {
         showToast(`✓ Booking for "${newBooking.clientName}" confirmed!`, "success");
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, bookingsPath);
+      logFirestoreError(err, OperationType.WRITE, bookingsPath);
+      showToast("Saved locally. Cloud sync could not be completed.", "info");
     }
   };
 
@@ -451,7 +483,8 @@ export default function App() {
       const client = bookings.find((b) => b.id === id);
       showToast(`Status updated: ${newStatus} for ${client?.clientName || "session"}.`, "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, bookingsPath);
+      logFirestoreError(err, OperationType.UPDATE, bookingsPath);
+      showToast("Status updated locally. Cloud sync failed.", "info");
     }
   };
 
@@ -464,7 +497,8 @@ export default function App() {
       }
       showToast("Booking updated.", "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, bookingsPath);
+      logFirestoreError(err, OperationType.UPDATE, bookingsPath);
+      showToast("Updated locally. Cloud sync failed.", "info");
     }
   };
 
@@ -477,7 +511,8 @@ export default function App() {
       }
       showToast("Booking permanently removed from studio records.", "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, bookingsPath);
+      logFirestoreError(err, OperationType.DELETE, bookingsPath);
+      showToast("Removed locally. Cloud sync failed.", "info");
     }
   };
 
@@ -493,7 +528,8 @@ export default function App() {
       localStorage.removeItem(STORAGE_KEYS.bookings);
       showToast("All scheduled sessions cleared.", "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, bookingsPath);
+      logFirestoreError(err, OperationType.DELETE, bookingsPath);
+      showToast("Cleared locally. Some cloud records may remain.", "info");
     }
   };
 
@@ -509,7 +545,8 @@ export default function App() {
       localStorage.removeItem(STORAGE_KEYS.mail);
       showToast("All timeline logs cleared.", "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, mailPath);
+      logFirestoreError(err, OperationType.DELETE, mailPath);
+      showToast("Cleared locally. Some cloud logs may remain.", "info");
     }
   };
 
@@ -522,7 +559,8 @@ export default function App() {
       }
       showToast("✓ Scratchpad memo saved.", "success");
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, notesPath);
+      logFirestoreError(err, OperationType.WRITE, notesPath);
+      showToast("Memo saved locally. Cloud sync failed.", "info");
     }
   };
 
@@ -535,7 +573,8 @@ export default function App() {
       }
       showToast("Memo removed.", "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, notesPath);
+      logFirestoreError(err, OperationType.DELETE, notesPath);
+      showToast("Memo removed locally. Cloud sync failed.", "info");
     }
   };
 
@@ -548,7 +587,8 @@ export default function App() {
       }
       showToast("Memo updated.", "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, notesPath);
+      logFirestoreError(err, OperationType.UPDATE, notesPath);
+      showToast("Memo updated locally. Cloud sync failed.", "info");
     }
   };
 
@@ -603,11 +643,12 @@ export default function App() {
     );
   }
 
-  // Enforce Google login strictly for the two authorized Gmail accounts
-  if (!isCloudAuthed) {
+  // Enforce Google login unless user chooses "Login Later" for local-only access
+  if (!isCloudAuthed && !skippedAuth) {
     return (
       <LoginPage
         onGoogleLogin={handleGoogleLogin}
+        onLoginLater={handleLoginLater}
         isLoading={authLoading}
         error={authError}
         onClearError={() => setAuthError(null)}
@@ -641,33 +682,46 @@ export default function App() {
             </h1>
           </div>
 
-          {/* Right Controls: Google Sync Connect & Owner Sign Out */}
+          {/* Right Controls: Google Sync Connect & Owner Sign In / Sign Out */}
           <div className="flex items-center gap-2 justify-end text-xs font-mono shrink-0">
-            <span
-              className="hidden md:inline-block text-[11px] text-white/55 truncate max-w-[200px]"
-              title={currentUser?.email || ""}
-            >
-              {currentUser?.email}
-            </span>
-            {!hasWorkspaceToken && (
+            {isCloudAuthed ? (
+              <>
+                <span
+                  className="hidden md:inline-block text-[11px] text-white/55 truncate max-w-[200px]"
+                  title={currentUser?.email || ""}
+                >
+                  {currentUser?.email}
+                </span>
+                {!hasWorkspaceToken && (
+                  <button
+                    onClick={handleConnectGoogleSync}
+                    className="bg-purple-600/20 hover:bg-purple-600/40 border border-purple-500/40 text-purple-200 hover:text-white px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer font-bold transition-all duration-300 text-[11px] sm:text-xs"
+                    title="Connect Gmail & Google Calendar sync"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span className="hidden sm:inline">Connect Gmail/Cal</span>
+                    <span className="sm:hidden">Sync</span>
+                  </button>
+                )}
+                <button
+                  onClick={handleLogout}
+                  className="bg-white/5 hover:bg-red-500/20 border border-white/10 hover:border-red-400/40 text-white/75 hover:text-red-200 px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer font-bold transition-all duration-300 text-[11px] sm:text-xs"
+                  title={`Sign out (${currentUser?.email || "Admin"})`}
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Sign Out</span>
+                </button>
+              </>
+            ) : (
               <button
-                onClick={handleConnectGoogleSync}
+                onClick={handleLogout}
                 className="bg-purple-600/20 hover:bg-purple-600/40 border border-purple-500/40 text-purple-200 hover:text-white px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer font-bold transition-all duration-300 text-[11px] sm:text-xs"
-                title="Connect Gmail & Google Calendar sync"
+                title="Go to Google Sign-In"
               >
-                <RefreshCw className="h-3 w-3" />
-                <span className="hidden sm:inline">Connect Gmail/Cal</span>
-                <span className="sm:hidden">Sync</span>
+                <LogIn className="h-3.5 w-3.5" />
+                <span>Sign In</span>
               </button>
             )}
-            <button
-              onClick={handleLogout}
-              className="bg-white/5 hover:bg-red-500/20 border border-white/10 hover:border-red-400/40 text-white/75 hover:text-red-200 px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer font-bold transition-all duration-300 text-[11px] sm:text-xs"
-              title={`Sign out (${currentUser?.email || "Admin"})`}
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Sign Out</span>
-            </button>
           </div>
 
         </div>

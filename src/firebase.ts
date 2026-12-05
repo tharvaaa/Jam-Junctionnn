@@ -132,7 +132,7 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+export function logFirestoreError(error: unknown, operationType: OperationType, path: string | null): FirestoreErrorInfo {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -149,7 +149,12 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     operationType,
     path
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  console.warn('Firestore Error:', errInfo.operationType, errInfo.path, errInfo.error);
+  return errInfo;
+}
+
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+  const errInfo = logFirestoreError(error, operationType, path);
   throw new Error(JSON.stringify(errInfo));
 }
 
@@ -306,30 +311,57 @@ export async function loginWithGoogle(): Promise<{ user: User; accessToken: stri
       code === "auth/unauthorized-domain" ||
       code === "auth/operation-not-supported-in-this-environment"
     ) {
-      const accessToken = await requestDirectGoogleToken({ prompt: "select_account" });
-      const profile = await fetchGoogleUserInfo(accessToken);
+      try {
+        const accessToken = await requestDirectGoogleToken({ prompt: "select_account" });
+        const profile = await fetchGoogleUserInfo(accessToken);
 
-      if (!isAllowedAdminEmail(profile.email) || !profile.email_verified) {
-        cachedWorkspaceToken = null;
-        await signOut(auth).catch(() => {});
+        if (!isAllowedAdminEmail(profile.email) || !profile.email_verified) {
+          cachedWorkspaceToken = null;
+          await signOut(auth).catch(() => {});
+          throw new Error(
+            `Access Denied: "${profile.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+          );
+        }
+
+        const credential = GoogleAuthProvider.credential(null, accessToken);
+        const cred = await signInWithCredential(auth, credential);
+
+        if (!isAllowedAdminEmail(cred.user.email) || !cred.user.emailVerified) {
+          cachedWorkspaceToken = null;
+          await signOut(auth).catch(() => {});
+          throw new Error(
+            `Access Denied: "${cred.user.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+          );
+        }
+
+        cachedWorkspaceToken = accessToken;
+        return { user: cred.user, accessToken: cachedWorkspaceToken };
+      } catch (fallbackErr: unknown) {
+        if (fallbackErr instanceof Error && fallbackErr.message.startsWith("Access Denied:")) {
+          throw fallbackErr;
+        }
+        const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
         throw new Error(
-          `Access Denied: "${profile.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+          `This preview domain (${host}) is not authorized in your Firebase project yet. Add it under Firebase Console → Authentication → Settings → Authorized domains, or click "Login Later" to continue.`
         );
       }
+    }
 
-      const credential = GoogleAuthProvider.credential(null, accessToken);
-      const cred = await signInWithCredential(auth, credential);
-
-      if (!isAllowedAdminEmail(cred.user.email) || !cred.user.emailVerified) {
-        cachedWorkspaceToken = null;
-        await signOut(auth).catch(() => {});
-        throw new Error(
-          `Access Denied: "${cred.user.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
-        );
-      }
-
-      cachedWorkspaceToken = accessToken;
-      return { user: cred.user, accessToken: cachedWorkspaceToken };
+    if (code === "auth/configuration-not-found" || code === "auth/operation-not-allowed") {
+      throw new Error(
+        'Google Sign-In is not enabled in the Firebase project yet. Enable it in Firebase Console → Authentication → Sign-in method, or click "Login Later" to continue.'
+      );
+    }
+    if (code === "auth/invalid-api-key" || code === "auth/api-key-not-valid.-please-pass-a-valid-api-key.") {
+      throw new Error(
+        'Firebase API key is invalid or restricted for this domain. Check firebase-applet-config.json or click "Login Later" to continue.'
+      );
+    }
+    if (code === "auth/network-request-failed") {
+      throw new Error("Network error while contacting Google Sign-In. Please check your connection or click \"Login Later\".");
+    }
+    if (code === "auth/internal-error") {
+      throw new Error("Google authentication could not complete in this browser frame. Allow popups/third-party cookies or click \"Login Later\".");
     }
 
     if (err instanceof Error) {

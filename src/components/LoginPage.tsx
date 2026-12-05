@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ShieldCheck, AlertCircle, Loader2, Lock } from "lucide-react";
+import { ShieldCheck, AlertCircle, Loader2, Lock, ArrowRight } from "lucide-react";
 import InteractiveBackground from "./InteractiveBackground";
 
 interface LoginPageProps {
   onGoogleLogin: () => Promise<void>;
+  onLoginLater: () => void;
   isLoading: boolean;
   error: string | null;
   onClearError: () => void;
@@ -16,6 +17,7 @@ interface LoginPageProps {
 
 export default function LoginPage({
   onGoogleLogin,
+  onLoginLater,
   isLoading,
   error,
   onClearError,
@@ -103,10 +105,21 @@ export default function LoginPage({
             )}
           </button>
 
+          {/* Login Later (Continue without auth) */}
+          <button
+            type="button"
+            onClick={onLoginLater}
+            disabled={isLoading}
+            className="mt-3 w-full py-3 px-5 rounded-2xl bg-white/5 hover:bg-white/10 active:scale-[0.99] disabled:opacity-50 border border-white/12 hover:border-purple-400/40 text-white/80 hover:text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all duration-200 cursor-pointer"
+          >
+            <span>Login Later</span>
+            <ArrowRight className="h-3.5 w-3.5 text-purple-300" />
+          </button>
+
           {/* Restricted Access Notice */}
           <div className="mt-6 pt-5 border-t border-white/10 flex items-center justify-center gap-2 text-[11px] font-mono text-white/50">
             <ShieldCheck className="h-3.5 w-3.5 text-purple-400 shrink-0" />
-            <span>Restricted to authorized studio owners only</span>
+            <span>Google Sign-In restricted to authorized studio owners</span>
           </div>
         </div>
       </div>
