@@ -11,7 +11,6 @@ import DailySchedule from "./components/DailySchedule";
 import RevenueAnalytics from "./components/RevenueAnalytics";
 import StudioNotes from "./components/StudioNotes";
 import LogTimeline from "./components/LogTimeline";
-import LoginPage from "./components/LoginPage";
 import LegalPage from "./components/LegalPage";
 import { dispatchBookingToAdmins } from "./services/googleWorkspace";
 import { 
@@ -41,7 +40,7 @@ import {
 
 import { 
   Calendar, Sliders, IndianRupee, BookOpen, 
-  Mail, LogOut, RefreshCw
+  Mail, RefreshCw
 } from "lucide-react";
 
 function getLegalPageFromLocation(): "privacy" | "terms" | null {
@@ -57,6 +56,31 @@ function getLegalPageFromLocation(): "privacy" | "terms" | null {
   return null;
 }
 
+const STORAGE_KEYS = {
+  bookings: "jam_junction_bookings",
+  notes: "jam_junction_notes",
+  mail: "jam_junction_mail_logs"
+} as const;
+
+function readStorage<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStorage<T>(key: string, value: T): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export default function App() {
   const [legalPage, setLegalPage] = useState<"privacy" | "terms" | null>(() => getLegalPageFromLocation());
 
@@ -68,21 +92,21 @@ export default function App() {
     }
   };
 
-  // App persistent state from Cloud Firestore
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [notes, setNotes] = useState<StudioNote[]>([]);
-  const [emailLogs, setEmailLogs] = useState<EmailLog[]>([]);
+  // App persistent state (hydrated locally and synced with Cloud Firestore when Google Workspace is connected)
+  const [bookings, setBookings] = useState<Booking[]>(() => readStorage<Booking[]>(STORAGE_KEYS.bookings, []));
+  const [notes, setNotes] = useState<StudioNote[]>(() => readStorage<StudioNote[]>(STORAGE_KEYS.notes, []));
+  const [emailLogs, setEmailLogs] = useState<EmailLog[]>(() => readStorage<EmailLog[]>(STORAGE_KEYS.mail, []));
   
   // Navigation tabs: BOOKINGS, Live Schedule, Timeline, Revenue Analytics, Studio Scratchpad
   const [activeTab, setActiveTab] = useState<"entry" | "schedule" | "timeline" | "revenue" | "notes">("entry");
 
-  // Google Auth State
+  // Optional Firebase/Workspace Auth State (used strictly for Gmail, Calendar & Firestore sync)
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [authError, setAuthError] = useState<string | null>(null);
   const [hasWorkspaceToken, setHasWorkspaceToken] = useState<boolean>(() => !!getCachedWorkspaceToken());
 
   const supervisorEmail = currentUser?.email || ADMIN_EMAIL;
+  const isCloudAuthed = !!(currentUser && isAllowedAdminEmail(currentUser.email) && currentUser.emailVerified);
 
   // Toast notification feedback
   const [activeToast, setActiveToast] = useState<{ id: string; message: string; type: "success" | "info" } | null>(null);
@@ -95,24 +119,32 @@ export default function App() {
     }, 5500);
   };
 
-  // 1. Initial Connection Test & Google Auth Subscription
+  // Sync local storage whenever state changes
   useEffect(() => {
-    testConnection();
+    writeStorage(STORAGE_KEYS.bookings, bookings);
+  }, [bookings]);
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.notes, notes);
+  }, [notes]);
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.mail, emailLogs);
+  }, [emailLogs]);
+
+  // 1. Optional Firebase Auth & Google Workspace Listener + Popstate Handler
+  useEffect(() => {
     preloadGoogleIdentityServices().catch(() => {});
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
       if (user) {
         if (isAllowedAdminEmail(user.email) && user.emailVerified) {
           setCurrentUser(user);
-          setAuthError(null);
           setHasWorkspaceToken(!!getCachedWorkspaceToken());
         } else {
           await logoutAdmin().catch(() => {});
           setCurrentUser(null);
           setHasWorkspaceToken(false);
-          setAuthError(
-            `Access Denied: "${user.email || "This account"}" is not authorized to access JAM JUNCTION.`
-          );
         }
       } else {
         setCurrentUser(null);
@@ -132,15 +164,6 @@ export default function App() {
     };
   }, []);
 
-  const handleLogout = async () => {
-    await logoutAdmin().catch(() => {});
-    setCurrentUser(null);
-    setHasWorkspaceToken(false);
-    setBookings([]);
-    setNotes([]);
-    setEmailLogs([]);
-  };
-
   const handleConnectGoogleSync = async () => {
     try {
       await refreshWorkspaceAccessToken();
@@ -151,7 +174,7 @@ export default function App() {
     }
   };
 
-  // 2. Real-Time Cloud Firestore Sync (Gated strictly on verified allowlisted Google Auth)
+  // 2. Real-Time Cloud Firestore Sync (only runs when Google Workspace / Firebase Auth is connected)
   const authenticatedUid = currentUser?.uid || null;
   const authenticatedEmail = currentUser?.email || null;
 
@@ -159,6 +182,8 @@ export default function App() {
     if (!authReady || !authenticatedUid || !isAllowedAdminEmail(authenticatedEmail)) {
       return;
     }
+
+    testConnection();
 
     const bookingsPath = "bookings";
     const testIds = new Set(["b1", "b2", "b3", "b4", "b5", "b6", "b7"]);
@@ -295,7 +320,9 @@ export default function App() {
         bookingPayload.phoneNumber = newBooking.phoneNumber;
       }
 
-      await setDoc(doc(db, bookingsPath, newBooking.id), bookingPayload);
+      if (isCloudAuthed) {
+        await setDoc(doc(db, bookingsPath, newBooking.id), bookingPayload);
+      }
 
       let gmailSent = false;
       let calendarCreated = false;
@@ -352,7 +379,9 @@ export default function App() {
       };
       setEmailLogs((prev) => [newEmailLog, ...prev.filter((l) => l.id !== mailId)]);
 
-      await setDoc(doc(db, mailPath, mailId), emailPayload);
+      if (isCloudAuthed) {
+        await setDoc(doc(db, mailPath, mailId), emailPayload);
+      }
 
       if (gmailSent && calendarCreated) {
         showToast(`✓ Booking saved, emailed via Gmail & added to Google Calendar for both owners!`, "success");
@@ -363,7 +392,7 @@ export default function App() {
           "success"
         );
       } else if (dispatchErrors.length > 0) {
-        showToast(`Booking saved to studio. Google sync note: ${dispatchErrors[0]}`, "info");
+        showToast(`✓ Booking saved. Google sync note: ${dispatchErrors[0]}`, "info");
       } else {
         showToast(`✓ Booking for "${newBooking.clientName}" confirmed!`, "success");
       }
@@ -383,7 +412,9 @@ export default function App() {
       }
 
       setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, ...updateData } : b)));
-      await updateDoc(doc(db, bookingsPath, id), updateData);
+      if (isCloudAuthed) {
+        await updateDoc(doc(db, bookingsPath, id), updateData);
+      }
       const client = bookings.find((b) => b.id === id);
       showToast(`Status updated: ${newStatus} for ${client?.clientName || "session"}.`, "info");
     } catch (err) {
@@ -395,8 +426,10 @@ export default function App() {
     const bookingsPath = "bookings";
     try {
       setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, ...updates } : b)));
-      await updateDoc(doc(db, bookingsPath, id), updates);
-      showToast("Booking updated in cloud.", "info");
+      if (isCloudAuthed) {
+        await updateDoc(doc(db, bookingsPath, id), updates);
+      }
+      showToast("Booking updated.", "info");
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, bookingsPath);
     }
@@ -405,7 +438,10 @@ export default function App() {
   const handleDeleteBooking = async (id: string) => {
     const bookingsPath = "bookings";
     try {
-      await deleteDoc(doc(db, bookingsPath, id));
+      setBookings((prev) => prev.filter((b) => b.id !== id));
+      if (isCloudAuthed) {
+        await deleteDoc(doc(db, bookingsPath, id));
+      }
       showToast("Booking permanently removed from studio records.", "info");
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, bookingsPath);
@@ -415,11 +451,13 @@ export default function App() {
   const handleClearAllBookings = async () => {
     const bookingsPath = "bookings";
     try {
-      for (const b of bookings) {
-        await deleteDoc(doc(db, bookingsPath, b.id)).catch(() => {});
+      if (isCloudAuthed) {
+        for (const b of bookings) {
+          await deleteDoc(doc(db, bookingsPath, b.id)).catch(() => {});
+        }
       }
       setBookings([]);
-      localStorage.removeItem("jam_junction_bookings");
+      localStorage.removeItem(STORAGE_KEYS.bookings);
       showToast("All scheduled sessions cleared.", "info");
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, bookingsPath);
@@ -429,10 +467,13 @@ export default function App() {
   const handleClearAllLogs = async () => {
     const mailPath = "mail";
     try {
-      for (const l of emailLogs) {
-        await deleteDoc(doc(db, mailPath, l.id)).catch(() => {});
+      if (isCloudAuthed) {
+        for (const l of emailLogs) {
+          await deleteDoc(doc(db, mailPath, l.id)).catch(() => {});
+        }
       }
       setEmailLogs([]);
+      localStorage.removeItem(STORAGE_KEYS.mail);
       showToast("All timeline logs cleared.", "info");
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, mailPath);
@@ -442,7 +483,10 @@ export default function App() {
   const handleAddNote = async (newNote: StudioNote) => {
     const notesPath = "studio_notes";
     try {
-      await setDoc(doc(db, notesPath, newNote.id), newNote);
+      setNotes((prev) => [newNote, ...prev.filter((n) => n.id !== newNote.id)]);
+      if (isCloudAuthed) {
+        await setDoc(doc(db, notesPath, newNote.id), newNote);
+      }
       showToast("✓ Scratchpad memo saved.", "success");
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, notesPath);
@@ -452,7 +496,10 @@ export default function App() {
   const handleDeleteNote = async (id: string) => {
     const notesPath = "studio_notes";
     try {
-      await deleteDoc(doc(db, notesPath, id));
+      setNotes((prev) => prev.filter((n) => n.id !== id));
+      if (isCloudAuthed) {
+        await deleteDoc(doc(db, notesPath, id));
+      }
       showToast("Memo removed.", "info");
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, notesPath);
@@ -462,8 +509,11 @@ export default function App() {
   const handleUpdateNote = async (updatedNote: StudioNote) => {
     const notesPath = "studio_notes";
     try {
-      await setDoc(doc(db, notesPath, updatedNote.id), updatedNote);
-      showToast("Changes synced across all devices.", "info");
+      setNotes((prev) => prev.map((n) => (n.id === updatedNote.id ? updatedNote : n)));
+      if (isCloudAuthed) {
+        await setDoc(doc(db, notesPath, updatedNote.id), updatedNote);
+      }
+      showToast("Memo updated.", "info");
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, notesPath);
     }
@@ -471,60 +521,36 @@ export default function App() {
 
   const handleSendEmailLog = async (log: EmailLog) => {
     setEmailLogs((current) => [log, ...current]);
-    try {
-      const payload: Record<string, unknown> = {
-        to: log.recipient,
-        subject: log.subject,
-        body: log.body,
-        status: log.status,
-        createdAt: log.timestamp
-      };
-      if (log.clientName) payload.clientName = log.clientName;
-      if (log.phoneNumber) payload.phoneNumber = log.phoneNumber;
-      if (log.bookingId) payload.bookingId = log.bookingId;
-      if (typeof log.hours === "number") payload.hours = log.hours;
-      if (typeof log.totalAmount === "number") payload.totalAmount = log.totalAmount;
+    if (isCloudAuthed) {
+      try {
+        const payload: Record<string, unknown> = {
+          to: log.recipient,
+          subject: log.subject,
+          body: log.body,
+          status: log.status,
+          createdAt: log.timestamp
+        };
+        if (log.clientName) payload.clientName = log.clientName;
+        if (log.phoneNumber) payload.phoneNumber = log.phoneNumber;
+        if (log.bookingId) payload.bookingId = log.bookingId;
+        if (typeof log.hours === "number") payload.hours = log.hours;
+        if (typeof log.totalAmount === "number") payload.totalAmount = log.totalAmount;
 
-      await setDoc(doc(db, "mail", log.id), payload);
-    } catch (err) {
-      console.warn("Mail write error:", err);
+        await setDoc(doc(db, "mail", log.id), payload);
+      } catch (err) {
+        console.warn("Mail write error:", err);
+      }
     }
     showToast(`📬 Timeline entry logged for ${log.clientName || log.recipient}`, "success");
   };
 
-  // Public Privacy Policy & Terms of Service pages (accessible without signing in)
+  // Public Privacy Policy & Terms of Service pages
   if (legalPage) {
     return (
       <LegalPage
         type={legalPage}
         onBack={() => navigateLegal(null)}
         onSwitchType={(next) => navigateLegal(next)}
-      />
-    );
-  }
-
-  // Loading state while verifying Firebase Auth session
-  if (!authReady) {
-    return (
-      <div className="min-h-screen w-full bg-[#0A0A0A] text-white flex flex-col items-center justify-center gap-3 font-mono text-xs">
-        <div className="h-6 w-6 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
-        <span className="text-gray-400">Verifying studio session...</span>
-      </div>
-    );
-  }
-
-  // Guard entire application behind Google Authentication Gate
-  if (!currentUser) {
-    return (
-      <LoginPage
-        externalError={authError}
-        onOpenLegal={(type) => navigateLegal(type)}
-        onLogin={(user, accessToken) => {
-          setCurrentUser(user);
-          setHasWorkspaceToken(!!accessToken);
-          setAuthError(null);
-          showToast(`Signed in as ${user.email}. Welcome to JAM JUNCTION.`, "success");
-        }}
       />
     );
   }
@@ -554,7 +580,7 @@ export default function App() {
             </h1>
           </div>
 
-          {/* Right Controls: Google Sync Reconnect (if token not cached yet) + Sign Out */}
+          {/* Right Controls: Google Sync Connect (when token not cached yet) */}
           <div className="flex items-center gap-2 justify-end text-xs font-mono shrink-0">
             {!hasWorkspaceToken && (
               <button
@@ -567,15 +593,6 @@ export default function App() {
                 <span className="sm:hidden">Sync</span>
               </button>
             )}
-
-            <button
-              onClick={handleLogout}
-              className="bg-[#1C1C24]/90 hover:bg-red-950/40 border border-white/10 hover:border-red-500/40 text-gray-300 hover:text-red-300 px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer font-bold transition-all duration-300 text-[11px] sm:text-xs"
-              title="Sign out of studio console"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
-            </button>
           </div>
 
         </div>
@@ -662,6 +679,7 @@ export default function App() {
               bookings={bookings}
               onUpdateBookingStatus={handleUpdateBookingStatus}
               onUpdateBooking={handleUpdateBooking}
+              hasWorkspaceToken={hasWorkspaceToken}
             />
           )}
 

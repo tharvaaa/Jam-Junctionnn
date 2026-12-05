@@ -312,6 +312,9 @@ export async function refreshWorkspaceAccessToken(): Promise<string> {
     );
   }
 
+  const credential = GoogleAuthProvider.credential(null, accessToken);
+  await signInWithCredential(auth, credential).catch(() => {});
+
   cachedWorkspaceToken = accessToken;
   return cachedWorkspaceToken;
 }

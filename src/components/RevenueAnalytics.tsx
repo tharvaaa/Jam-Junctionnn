@@ -21,7 +21,7 @@ import {
   CartesianGrid, 
   Cell 
 } from "recharts";
-import { db, setDoc, doc, handleFirestoreError, OperationType } from "../firebase";
+import { auth, db, setDoc, doc } from "../firebase";
 
 interface RevenueAnalyticsProps {
   bookings: Booking[];
@@ -306,20 +306,22 @@ All metrics synced across owner accounts.
     // Simulate SSL dispatch stages and save to Firestore
     setTimeout(async () => {
       setShareProgressMsg("Connecting to studio mail dispatch queue...");
-      try {
-        await setDoc(doc(db, "mail", mailId), {
-          to: recipientEmail,
-          subject: emailLog.subject,
-          body: emailLog.body,
-          month: selectedMonth,
-          totalRevenue,
-          totalSessions,
-          totalHours,
-          status: "sent",
-          createdAt: new Date().toISOString()
-        });
-      } catch (err) {
-        console.warn("Firestore mail write warning:", err);
+      if (auth.currentUser) {
+        try {
+          await setDoc(doc(db, "mail", mailId), {
+            to: recipientEmail,
+            subject: emailLog.subject,
+            body: emailLog.body,
+            month: selectedMonth,
+            totalRevenue,
+            totalSessions,
+            totalHours,
+            status: "sent",
+            createdAt: new Date().toISOString()
+          });
+        } catch (err) {
+          console.warn("Firestore mail write warning:", err);
+        }
       }
 
       onSendEmailLog(emailLog);

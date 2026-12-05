@@ -24,6 +24,7 @@ interface BookingEntryProps {
   bookings?: Booking[];
   onUpdateBookingStatus?: (id: string, newStatus: BookingStatus, updates?: Partial<Booking>) => void;
   onUpdateBooking?: (id: string, updates: Partial<Booking>) => void;
+  hasWorkspaceToken?: boolean;
 }
 
 const HOURS_12 = ["12", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"];
@@ -90,7 +91,8 @@ export default function BookingEntry({
   onNavigateTab,
   bookings = [],
   onUpdateBookingStatus,
-  onUpdateBooking
+  onUpdateBooking,
+  hasWorkspaceToken = false
 }: BookingEntryProps) {
   const todayISO = getTodayISO();
 
@@ -334,6 +336,12 @@ export default function BookingEntry({
                   </span>
                 </div>
               </label>
+
+              {!hasWorkspaceToken && (sendGmail || addCalendar) && (
+                <p className="text-[11px] font-mono text-amber-300/90 bg-amber-950/30 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
+                  Gmail/Calendar not connected yet — confirming will prompt Google permission, or uncheck above to save booking only.
+                </p>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/10">
