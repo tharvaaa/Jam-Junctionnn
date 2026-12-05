@@ -32,7 +32,10 @@ import firebaseConfig from "../firebase-applet-config.json";
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 
 // CRITICAL: Initialize Firestore with firestoreDatabaseId as specified in Firebase guidelines
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const firestoreDatabaseId =
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
+  "ai-studio-jamjunctionstudi-02df0367-2eb5-4b0d-a2ff-38334560903c";
+export const db = getFirestore(app, firestoreDatabaseId);
 export const auth = getAuth(app);
 
 // Authorized studio admin email allowlist
@@ -42,10 +45,27 @@ export const ALLOWED_ADMIN_EMAILS = [
   "vinod.narkhede@gmail.com"
 ] as const;
 
+// Google Workspace scopes required for sending booking emails and creating calendar events
+export const WORKSPACE_SCOPES = [
+  "https://www.googleapis.com/auth/gmail.send",
+  "https://www.googleapis.com/auth/calendar.events"
+] as const;
+
 export function isAllowedAdminEmail(email?: string | null): boolean {
   if (!email) return false;
   const normalized = email.trim().toLowerCase();
   return ALLOWED_ADMIN_EMAILS.some((allowed) => allowed.toLowerCase() === normalized);
+}
+
+// In-memory cache ONLY for Google Workspace OAuth access token (never localStorage/sessionStorage)
+let cachedWorkspaceToken: string | null = null;
+
+export function getCachedWorkspaceToken(): string | null {
+  return cachedWorkspaceToken;
+}
+
+export function clearCachedWorkspaceToken(): void {
+  cachedWorkspaceToken = null;
 }
 
 // Error Handling Specification as required by Firebase skill
@@ -106,32 +126,59 @@ export async function testConnection(): Promise<boolean> {
       console.error("Please check your Firebase configuration: client is offline.");
       return false;
     }
-    // Normal non-offline error (e.g. permission-denied or not-found) indicates server reachability
     return true;
   }
 }
 
-// Google Authentication Helper (Restricted to Allowlisted Studio Admins)
+// Google Authentication Helper (Restricted to Allowlisted Studio Admins + Workspace Scopes)
 const googleProvider = new GoogleAuthProvider();
+WORKSPACE_SCOPES.forEach((scope) => googleProvider.addScope(scope));
 googleProvider.setCustomParameters({
   prompt: "select_account"
 });
 
-export async function loginWithGoogle(): Promise<User> {
+export async function loginWithGoogle(): Promise<{ user: User; accessToken: string | null }> {
   const cred = await signInWithPopup(auth, googleProvider);
   const email = cred.user.email;
 
   if (!isAllowedAdminEmail(email) || !cred.user.emailVerified) {
+    cachedWorkspaceToken = null;
     await signOut(auth);
     throw new Error(
       `Access Denied: "${email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
     );
   }
 
-  return cred.user;
+  const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+  if (oauthCred?.accessToken) {
+    cachedWorkspaceToken = oauthCred.accessToken;
+  }
+
+  return { user: cred.user, accessToken: cachedWorkspaceToken };
+}
+
+export async function refreshWorkspaceAccessToken(): Promise<string> {
+  const cred = await signInWithPopup(auth, googleProvider);
+  const email = cred.user.email;
+
+  if (!isAllowedAdminEmail(email) || !cred.user.emailVerified) {
+    cachedWorkspaceToken = null;
+    await signOut(auth);
+    throw new Error(
+      `Access Denied: "${email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+    );
+  }
+
+  const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+  if (!oauthCred?.accessToken) {
+    throw new Error("Could not obtain Google Workspace access token. Please grant Gmail & Calendar permissions.");
+  }
+  cachedWorkspaceToken = oauthCred.accessToken;
+  return cachedWorkspaceToken;
 }
 
 export async function logoutAdmin(): Promise<void> {
+  cachedWorkspaceToken = null;
   await signOut(auth);
 }
 

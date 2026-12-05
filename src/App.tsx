@@ -6,12 +6,13 @@
 import { useState, useEffect } from "react";
 import { Booking, StudioNote, EmailLog, BookingStatus } from "./types";
 import InteractiveBackground from "./components/InteractiveBackground";
-import BookingEntry from "./components/BookingEntry";
+import BookingEntry, { BookingSyncOptions } from "./components/BookingEntry";
 import DailySchedule from "./components/DailySchedule";
 import RevenueAnalytics from "./components/RevenueAnalytics";
 import StudioNotes from "./components/StudioNotes";
 import LogTimeline from "./components/LogTimeline";
 import LoginPage from "./components/LoginPage";
+import { dispatchBookingToAdmins } from "./services/googleWorkspace";
 import { 
   db,
   auth,
@@ -27,15 +28,18 @@ import {
   handleFirestoreError, 
   OperationType,
   ADMIN_EMAIL,
+  ALLOWED_ADMIN_EMAILS,
   onAuthStateChanged,
   isAllowedAdminEmail,
   logoutAdmin,
+  getCachedWorkspaceToken,
+  refreshWorkspaceAccessToken,
   User
 } from "./firebase";
 
 import { 
   Calendar, Sliders, IndianRupee, BookOpen, 
-  Mail, LogOut
+  Mail, LogOut, RefreshCw
 } from "lucide-react";
 
 export default function App() {
@@ -51,6 +55,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [hasWorkspaceToken, setHasWorkspaceToken] = useState<boolean>(() => !!getCachedWorkspaceToken());
 
   const supervisorEmail = currentUser?.email || ADMIN_EMAIL;
 
@@ -62,7 +67,7 @@ export default function App() {
     setActiveToast({ id, message, type });
     setTimeout(() => {
       setActiveToast((current) => current?.id === id ? null : current);
-    }, 4500);
+    }, 5500);
   };
 
   // 1. Initial Connection Test & Firebase Google Auth Subscription
@@ -74,15 +79,18 @@ export default function App() {
         if (isAllowedAdminEmail(user.email) && user.emailVerified) {
           setCurrentUser(user);
           setAuthError(null);
+          setHasWorkspaceToken(!!getCachedWorkspaceToken());
         } else {
           await logoutAdmin().catch(() => {});
           setCurrentUser(null);
+          setHasWorkspaceToken(false);
           setAuthError(
             `Access Denied: "${user.email || "This account"}" is not authorized to access JAM JUNCTION.`
           );
         }
       } else {
         setCurrentUser(null);
+        setHasWorkspaceToken(false);
       }
       setAuthReady(true);
     });
@@ -93,9 +101,20 @@ export default function App() {
   const handleLogout = async () => {
     await logoutAdmin().catch(() => {});
     setCurrentUser(null);
+    setHasWorkspaceToken(false);
     setBookings([]);
     setNotes([]);
     setEmailLogs([]);
+  };
+
+  const handleConnectGoogleSync = async () => {
+    try {
+      await refreshWorkspaceAccessToken();
+      setHasWorkspaceToken(true);
+      showToast("Gmail & Google Calendar sync connected.", "success");
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not connect Google sync.", "info");
+    }
   };
 
   // 2. Real-Time Cloud Firestore Sync (Gated strictly on verified allowlisted Google Auth)
@@ -204,14 +223,23 @@ export default function App() {
     };
   }, [authReady, authenticatedUid, authenticatedEmail, supervisorEmail]);
 
-  // Sync state helpers connected to Cloud Firestore
-  const handleAddBooking = async (newBooking: Booking) => {
+  // Save Booking + Dispatch via Real Gmail API & Google Calendar API to both authorized Gmail IDs
+  const handleAddBooking = async (newBooking: Booking, syncOptions: BookingSyncOptions) => {
     const bookingsPath = "bookings";
     const mailPath = "mail";
     try {
+      let dispatchErrors: string[] = [];
+      if ((syncOptions.sendGmail || syncOptions.addCalendar) && !getCachedWorkspaceToken()) {
+        try {
+          await refreshWorkspaceAccessToken();
+          setHasWorkspaceToken(true);
+        } catch (err: unknown) {
+          dispatchErrors.push(err instanceof Error ? err.message : "Google sync authorization cancelled or failed.");
+        }
+      }
+
       setBookings((prev) => [newBooking, ...prev.filter((b) => b.id !== newBooking.id)]);
 
-      // Ensure no undefined values are sent to Firestore
       const bookingPayload: Record<string, unknown> = {
         id: newBooking.id,
         clientName: newBooking.clientName,
@@ -235,19 +263,39 @@ export default function App() {
 
       await setDoc(doc(db, bookingsPath, newBooking.id), bookingPayload);
 
-      const clientEmail = `${newBooking.clientName.trim().replace(/\s+/g, "").toLowerCase()}@gmail.com`;
+      let gmailSent = false;
+      let calendarCreated = false;
+
+      if ((syncOptions.sendGmail || syncOptions.addCalendar) && getCachedWorkspaceToken()) {
+        try {
+          const result = await dispatchBookingToAdmins(newBooking, syncOptions);
+          gmailSent = result.gmailSent;
+          calendarCreated = result.calendarCreated;
+          dispatchErrors = [...dispatchErrors, ...result.errors];
+          setHasWorkspaceToken(!!getCachedWorkspaceToken());
+        } catch (err: unknown) {
+          dispatchErrors.push(err instanceof Error ? err.message : "Google sync authorization failed.");
+        }
+      }
+
+      const recipientsStr = ALLOWED_ADMIN_EMAILS.join(", ");
       const mailId = "mail_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8);
+      const syncStatusNotes = [
+        gmailSent ? "Gmail Sent: Yes" : syncOptions.sendGmail ? "Gmail Sent: Failed" : "Gmail Sent: Skipped",
+        calendarCreated ? "Google Calendar Event: Added" : syncOptions.addCalendar ? "Google Calendar Event: Failed" : "Google Calendar Event: Skipped",
+        ...(dispatchErrors.length > 0 ? [`Details: ${dispatchErrors.join(" | ")}`] : [])
+      ].join("\n");
 
       const emailPayload: Record<string, unknown> = {
-        to: clientEmail,
+        to: recipientsStr,
         adminAlertTo: supervisorEmail,
         clientName: newBooking.clientName,
         subject: `🎸 ${newBooking.clientName} — Booking Confirmed (${newBooking.type}, ${newBooking.timeSlot}, ${newBooking.hours} hrs @ ₹${newBooking.finalRate}/hr)`,
-        body: `Hi ${newBooking.clientName},\n\nYour session has been confirmed in JAM JUNCTION Studio Schedule!\n\nClient / Band Name: ${newBooking.clientName}\n${newBooking.phoneNumber ? `📞 Contact Phone: ${newBooking.phoneNumber}\n` : ""}📅 Date: ${newBooking.date}\n🕒 Slot (24h): ${newBooking.timeSlot}\n⏱️ Duration: ${newBooking.hours} Hour${newBooking.hours !== 1 ? "s" : ""}\n🎸 Session Type: ${newBooking.type} Session (@ ₹${newBooking.finalRate}/hr)\n🎧 Total Bill: ₹${newBooking.totalAmount}\n\n[DISPATCH AUDIT ALERT]\nLogged for studio supervisor: ${supervisorEmail}`,
+        body: `Booking Confirmed — JAM JUNCTION\n\nClient / Band Name: ${newBooking.clientName}\n${newBooking.phoneNumber ? `📞 Contact Phone: ${newBooking.phoneNumber}\n` : ""}📅 Date: ${newBooking.date}\n🕒 Slot (24h): ${newBooking.timeSlot}\n⏱️ Duration: ${newBooking.hours} Hour${newBooking.hours !== 1 ? "s" : ""}\n🎸 Session Type: ${newBooking.type} Session (@ ₹${newBooking.finalRate}/hr)\n🎧 Total Bill: ₹${newBooking.totalAmount}\n\nRecipients: ${recipientsStr}\n${syncStatusNotes}`,
         bookingId: newBooking.id,
         hours: newBooking.hours,
         totalAmount: newBooking.totalAmount,
-        status: "sent",
+        status: dispatchErrors.length > 0 && !gmailSent && !calendarCreated ? "failed" : "sent",
         createdAt: new Date().toISOString()
       };
       if (newBooking.phoneNumber) {
@@ -256,14 +304,14 @@ export default function App() {
 
       const newEmailLog: EmailLog = {
         id: mailId,
-        recipient: clientEmail,
+        recipient: recipientsStr,
         clientName: newBooking.clientName,
         ...(newBooking.phoneNumber ? { phoneNumber: newBooking.phoneNumber } : {}),
         subject: String(emailPayload.subject),
         body: String(emailPayload.body),
         type: "confirmation",
         timestamp: String(emailPayload.createdAt),
-        status: "sent",
+        status: emailPayload.status === "failed" ? "failed" : "sent",
         bookingId: newBooking.id,
         hours: newBooking.hours,
         totalAmount: newBooking.totalAmount
@@ -271,7 +319,20 @@ export default function App() {
       setEmailLogs((prev) => [newEmailLog, ...prev.filter((l) => l.id !== mailId)]);
 
       await setDoc(doc(db, mailPath, mailId), emailPayload);
-      showToast(`✓ Booking for "${newBooking.clientName}" confirmed!`, "success");
+
+      if (gmailSent && calendarCreated) {
+        showToast(`✓ Booking saved, emailed via Gmail & added to Google Calendar for both owners!`, "success");
+      } else if (gmailSent || calendarCreated) {
+        const channel = gmailSent ? "Gmail" : "Google Calendar";
+        showToast(
+          `✓ Booking saved & synced via ${channel}${dispatchErrors.length ? ` (${dispatchErrors[0]})` : "."}`,
+          "success"
+        );
+      } else if (dispatchErrors.length > 0) {
+        showToast(`Booking saved to studio. Google sync note: ${dispatchErrors[0]}`, "info");
+      } else {
+        showToast(`✓ Booking for "${newBooking.clientName}" confirmed!`, "success");
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, bookingsPath);
     }
@@ -412,8 +473,9 @@ export default function App() {
     return (
       <LoginPage
         externalError={authError}
-        onLogin={(user) => {
+        onLogin={(user, accessToken) => {
           setCurrentUser(user);
+          setHasWorkspaceToken(!!accessToken);
           setAuthError(null);
           showToast(`Signed in as ${user.email}. Welcome to JAM JUNCTION.`, "success");
         }}
@@ -446,8 +508,20 @@ export default function App() {
             </h1>
           </div>
 
-          {/* Right Lock Console */}
+          {/* Right Controls: Google Sync Reconnect (if token not cached yet) + Sign Out */}
           <div className="flex items-center gap-2 justify-end text-xs font-mono shrink-0">
+            {!hasWorkspaceToken && (
+              <button
+                onClick={handleConnectGoogleSync}
+                className="bg-purple-600/20 hover:bg-purple-600/40 border border-purple-500/40 text-purple-200 hover:text-white px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer font-bold transition-all duration-300 text-[11px] sm:text-xs"
+                title="Connect Gmail & Google Calendar sync"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span className="hidden sm:inline">Connect Gmail/Cal</span>
+                <span className="sm:hidden">Sync</span>
+              </button>
+            )}
+
             <button
               onClick={handleLogout}
               className="bg-[#1C1C24]/90 hover:bg-red-950/40 border border-white/10 hover:border-red-500/40 text-gray-300 hover:text-red-300 px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer font-bold transition-all duration-300 text-[11px] sm:text-xs"
@@ -492,7 +566,7 @@ export default function App() {
             <span className="sm:hidden truncate w-full">Schedule</span>
           </button>
 
-          {/* TIMELINE TAB (Renamed from Log Timeline, placed before Revenue) */}
+          {/* TIMELINE TAB */}
           <button
             onClick={() => setActiveTab("timeline")}
             className={`sm:flex-1 text-center font-bold text-[10px] sm:text-xs uppercase py-2 px-1 sm:px-2 rounded-xl transition duration-300 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 cursor-pointer ${
@@ -505,7 +579,7 @@ export default function App() {
             <span className="truncate w-full sm:w-auto">Timeline</span>
           </button>
 
-          {/* REVENUE TAB (Moved after Timeline, Rupee Icon) */}
+          {/* REVENUE TAB */}
           <button
             onClick={() => setActiveTab("revenue")}
             className={`sm:flex-1 text-center font-bold text-[10px] sm:text-xs uppercase py-2 px-1 sm:px-2 rounded-xl transition duration-300 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 cursor-pointer ${
@@ -538,8 +612,6 @@ export default function App() {
           {activeTab === "entry" && (
             <BookingEntry 
               onAddBooking={handleAddBooking} 
-              onSendEmailLog={handleSendEmailLog}
-              userEmail={supervisorEmail}
               onNavigateTab={setActiveTab}
               bookings={bookings}
               onUpdateBookingStatus={handleUpdateBookingStatus}

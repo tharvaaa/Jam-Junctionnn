@@ -4,18 +4,22 @@
  */
 
 import { useState, FormEvent } from "react";
-import { Booking, BookingStatus, BookingType, EmailLog } from "../types";
+import { Booking, BookingStatus, BookingType } from "../types";
 import { 
   Plus, Music, Calendar, IndianRupee, 
-  Check, Mic2, FileAudio, Minus, Clock, Phone, Radio, Play
+  Check, Mic2, FileAudio, Minus, Clock, Phone, Radio, Play, Mail, X
 } from "lucide-react";
 import CalendarPicker from "./CalendarPicker";
 import LiveCountdown from "./LiveCountdown";
+import { ALLOWED_ADMIN_EMAILS } from "../firebase";
+
+export interface BookingSyncOptions {
+  sendGmail: boolean;
+  addCalendar: boolean;
+}
 
 interface BookingEntryProps {
-  onAddBooking: (booking: Booking) => void;
-  onSendEmailLog: (log: EmailLog) => void;
-  userEmail: string;
+  onAddBooking: (booking: Booking, syncOptions: BookingSyncOptions) => Promise<void>;
   onNavigateTab?: (tab: "entry" | "schedule" | "revenue" | "timeline" | "notes") => void;
   bookings?: Booking[];
   onUpdateBookingStatus?: (id: string, newStatus: BookingStatus, updates?: Partial<Booking>) => void;
@@ -58,8 +62,6 @@ function getTodayISO(): string {
 
 export default function BookingEntry({ 
   onAddBooking, 
-  onSendEmailLog, 
-  userEmail, 
   onNavigateTab,
   bookings = [],
   onUpdateBookingStatus,
@@ -79,6 +81,11 @@ export default function BookingEntry({
 
   const [sessionType, setSessionType] = useState<BookingType>("Jam");
   const [hourlyRate, setHourlyRate] = useState<number>(350);
+
+  // Confirmation dialog state before sending Gmail & creating Calendar event
+  const [pendingBooking, setPendingBooking] = useState<Booking | null>(null);
+  const [sendGmail, setSendGmail] = useState(true);
+  const [addCalendar, setAddCalendar] = useState(true);
 
   // Submission feedback states
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -125,74 +132,66 @@ export default function BookingEntry({
     else if (type === "Recording") setHourlyRate(600);
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  // Step 1: Prepare booking and open explicit user confirmation modal
+  const handlePrepareBooking = (e: FormEvent) => {
     e.preventDefault();
     if (!clientName.trim()) return;
 
+    const trimmedName = clientName.trim();
+    const trimmedPhone = phoneNumber.trim();
+    const bookingId = "b_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8);
+    const timeSlotStr = `${startTime} - ${endTime}`;
+
+    const candidate: Booking = {
+      id: bookingId,
+      clientName: trimmedName,
+      ...(trimmedPhone ? { phoneNumber: trimmedPhone } : {}),
+      date,
+      timeSlot: timeSlotStr,
+      type: sessionType,
+      defaultRate: finalRate,
+      overrideRate: null,
+      finalRate,
+      hours,
+      totalAmount,
+      status: "Up Next",
+      equipment: [],
+      customRequests: "",
+      reminderSent: true,
+      createdAt: new Date().toISOString()
+    };
+
+    setPendingBooking(candidate);
+  };
+
+  // Step 2: Execute booking save + Gmail & Google Calendar dispatch after explicit confirmation
+  const handleConfirmAndDispatch = async () => {
+    if (!pendingBooking || isSubmitting) return;
     setIsSubmitting(true);
 
-    setTimeout(() => {
-      const trimmedName = clientName.trim();
-      const trimmedPhone = phoneNumber.trim();
-      const bookingId = "b_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8);
-      const timeSlotStr = `${startTime} - ${endTime}`;
+    try {
+      await onAddBooking(pendingBooking, { sendGmail, addCalendar });
 
-      const newBooking: Booking = {
-        id: bookingId,
-        clientName: trimmedName,
-        ...(trimmedPhone ? { phoneNumber: trimmedPhone } : {}),
-        date,
-        timeSlot: timeSlotStr,
-        type: sessionType,
-        defaultRate: finalRate,
-        overrideRate: null,
-        finalRate,
-        hours,
-        totalAmount,
-        status: "Up Next",
-        equipment: [],
-        customRequests: "",
-        reminderSent: true,
-        createdAt: new Date().toISOString()
-      };
-
-      onAddBooking(newBooking);
-
-      const clientEmail = `${trimmedName.replace(/\s+/g, "").toLowerCase()}@gmail.com`;
-      const confirmationLog: EmailLog = {
-        id: "email_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8),
-        recipient: clientEmail,
-        clientName: trimmedName,
-        ...(trimmedPhone ? { phoneNumber: trimmedPhone } : {}),
-        subject: `🎸 ${trimmedName} — Booking Confirmed (${sessionType}, ${timeSlotStr}, ${hours} hrs @ ₹${finalRate}/hr)`,
-        body: `Hi ${trimmedName},\n\nYour session has been confirmed in JAM JUNCTION!\n\nClient / Band Name: ${trimmedName}\n${trimmedPhone ? `📞 Phone Number: ${trimmedPhone}\n` : ""}📅 Date: ${date}\n🕒 Slot (24h): ${timeSlotStr}\n⏱️ Duration: ${hours} Hour${hours !== 1 ? "s" : ""}\n🎸 Session Type: ${sessionType} Session (${hours} Hrs @ ₹${finalRate}/hr)\n🎧 Total Bill: ₹${totalAmount}\n\n[DISPATCH ALERT: Copy logged for ${userEmail}]`,
-        type: "confirmation",
-        timestamp: new Date().toISOString(),
-        status: "sent",
-        bookingId,
-        hours,
-        totalAmount
-      };
-      onSendEmailLog(confirmationLog);
-
-      setIsSubmitting(false);
       setSubmitSuccess(true);
       setLastLoggedBooking({
-        id: bookingId,
-        name: trimmedName,
-        amount: totalAmount,
-        hours,
-        date,
-        timeSlot: timeSlotStr
+        id: pendingBooking.id,
+        name: pendingBooking.clientName,
+        amount: pendingBooking.totalAmount,
+        hours: pendingBooking.hours,
+        date: pendingBooking.date,
+        timeSlot: pendingBooking.timeSlot
       });
 
+      setPendingBooking(null);
       setClientName("");
       setPhoneNumber("");
 
       setTimeout(() => {
         setSubmitSuccess(false);
       }, 6000);
-    }, 350);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const ongoingBookings = bookings.filter((b) => b.status === "Live Now");
@@ -218,6 +217,132 @@ export default function BookingEntry({
   return (
     <div className="max-w-7xl mx-auto relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 items-start">
       
+      {/* CONFIRMATION MODAL FOR BOOKING + GMAIL & GOOGLE CALENDAR DISPATCH */}
+      {pendingBooking && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+          <div className="bg-[#14141E] border border-purple-500/40 rounded-2xl p-5 sm:p-6 max-w-md w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Check className="h-4 w-4 text-purple-400" />
+                <span>Confirm Booking &amp; Send Alerts</span>
+              </h3>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setPendingBooking(null)}
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Booking Summary */}
+            <div className="p-3.5 rounded-xl bg-black/50 border border-white/10 space-y-1.5 text-xs font-mono">
+              <div className="flex justify-between">
+                <span className="text-gray-400">Band / Client:</span>
+                <span className="text-white font-bold">{pendingBooking.clientName}</span>
+              </div>
+              {pendingBooking.phoneNumber && (
+                <div className="flex justify-between">
+                  <span className="text-gray-400">Phone:</span>
+                  <span className="text-emerald-300 font-bold">{pendingBooking.phoneNumber}</span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-gray-400">Date &amp; Time:</span>
+                <span className="text-purple-300 font-bold">
+                  {pendingBooking.date} • {pendingBooking.timeSlot}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-400">Session:</span>
+                <span className="text-white">
+                  {pendingBooking.type} ({pendingBooking.hours}h @ ₹{pendingBooking.finalRate}/hr)
+                </span>
+              </div>
+              <div className="flex justify-between pt-1.5 border-t border-white/10">
+                <span className="text-gray-300 font-bold">Total Bill:</span>
+                <span className="text-emerald-300 font-black text-sm">
+                  ₹{pendingBooking.totalAmount.toLocaleString()}
+                </span>
+              </div>
+            </div>
+
+            {/* Workspace Actions Selection */}
+            <div className="space-y-2 text-xs">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-gray-400">
+                Notify authorized studio accounts ({ALLOWED_ADMIN_EMAILS.join(", ")}):
+              </p>
+
+              <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/[0.03] border border-white/10 cursor-pointer hover:border-purple-500/40">
+                <input
+                  type="checkbox"
+                  checked={sendGmail}
+                  onChange={(e) => setSendGmail(e.target.checked)}
+                  className="mt-0.5 rounded bg-black/60 border-white/20 text-purple-600 cursor-pointer"
+                />
+                <div className="flex-1">
+                  <span className="font-bold text-white flex items-center gap-1.5">
+                    <Mail className="h-3.5 w-3.5 text-purple-400" />
+                    Send booking email via Gmail
+                  </span>
+                  <span className="text-[11px] text-gray-400 block mt-0.5">
+                    Emails booking receipt to both authorized Gmail addresses.
+                  </span>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/[0.03] border border-white/10 cursor-pointer hover:border-purple-500/40">
+                <input
+                  type="checkbox"
+                  checked={addCalendar}
+                  onChange={(e) => setAddCalendar(e.target.checked)}
+                  className="mt-0.5 rounded bg-black/60 border-white/20 text-purple-600 cursor-pointer"
+                />
+                <div className="flex-1">
+                  <span className="font-bold text-white flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5 text-emerald-400" />
+                    Add event to Google Calendar
+                  </span>
+                  <span className="text-[11px] text-gray-400 block mt-0.5">
+                    Creates a calendar event for {pendingBooking.timeSlot} and invites both Gmail accounts.
+                  </span>
+                </div>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setPendingBooking(null)}
+                className="px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 hover:text-white text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleConfirmAndDispatch}
+                className="px-4 py-2 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-indigo-600 hover:opacity-95 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                {isSubmitting ? (
+                  <>
+                    <div className="h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Saving &amp; Syncing...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    <span>Confirm &amp; Send</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* LEFT COLUMN: COMPACT BOOKING DETAILS FORM */}
       <div className="lg:col-span-7 glass-panel rounded-2xl p-3.5 sm:p-5 relative overflow-visible transition-all duration-300">
         
@@ -240,7 +365,7 @@ export default function BookingEntry({
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <form onSubmit={handlePrepareBooking} className="space-y-3.5">
           
           {/* ROW 1: BAND NAME + PHONE NUMBER */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -320,7 +445,7 @@ export default function BookingEntry({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[10px] font-bold text-white uppercase tracking-wider font-mono flex items-center gap-1.5">
                 <Clock className="h-3 w-3 text-purple-400" />
-                <span>24-Hour Time Slot & Duration</span>
+                <span>24-Hour Time Slot &amp; Duration</span>
               </span>
 
               <div className="flex items-center gap-1.5">
@@ -495,17 +620,8 @@ export default function BookingEntry({
               disabled={isSubmitting}
               className="cursor-pointer bg-gradient-to-r from-purple-600 via-pink-600 to-indigo-600 hover:opacity-95 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg shadow-lg shadow-purple-600/25 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] inline-flex items-center justify-center gap-1.5 shrink-0"
             >
-              {isSubmitting ? (
-                <>
-                  <div className="h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  <span>Confirming...</span>
-                </>
-              ) : (
-                <>
-                  <Check className="h-3.5 w-3.5" />
-                  <span>Confirm Booking</span>
-                </>
-              )}
+              <Check className="h-3.5 w-3.5" />
+              <span>Confirm Booking</span>
             </button>
           </div>
 

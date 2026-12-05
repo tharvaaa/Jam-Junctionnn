@@ -9,7 +9,7 @@ import InteractiveBackground from "./InteractiveBackground";
 import { loginWithGoogle, User } from "../firebase";
 
 interface LoginPageProps {
-  onLogin: (user: User) => void;
+  onLogin: (user: User, accessToken: string | null) => void;
   externalError?: string | null;
 }
 
@@ -24,8 +24,8 @@ export default function LoginPage({ onLogin, externalError }: LoginPageProps) {
     setIsLoading(true);
 
     try {
-      const user = await loginWithGoogle();
-      onLogin(user);
+      const { user, accessToken } = await loginWithGoogle();
+      onLogin(user, accessToken);
     } catch (err: unknown) {
       const firebaseErr = err as { code?: string; message?: string };
       if (firebaseErr.code === "auth/popup-closed-by-user") {
@@ -81,7 +81,7 @@ export default function LoginPage({ onLogin, externalError }: LoginPageProps) {
                 <span>Google Authentication</span>
               </h2>
               <p className="text-xs text-gray-400 mt-1.5 leading-relaxed">
-                Sign in with an authorized studio Google account to manage bookings, live sessions, timelines, and revenue analytics.
+                Sign in with an authorized studio Google account to manage bookings, sync Gmail &amp; Google Calendar alerts, and track revenue.
               </p>
             </div>
 
@@ -93,7 +93,7 @@ export default function LoginPage({ onLogin, externalError }: LoginPageProps) {
               </div>
             )}
 
-            {/* Sign in with Google Button */}
+            {/* Official Sign in with Google Button */}
             <button
               type="button"
               onClick={handleGoogleSignIn}
@@ -107,24 +107,11 @@ export default function LoginPage({ onLogin, externalError }: LoginPageProps) {
                 </>
               ) : (
                 <>
-                  {/* Official Google G Icon */}
-                  <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                    />
+                  <svg className="h-5 w-5 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
+                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
                   </svg>
                   <span>Sign in with Google</span>
                 </>

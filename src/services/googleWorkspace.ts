@@ -1,0 +1,231 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { Booking } from "../types";
+import {
+  ALLOWED_ADMIN_EMAILS,
+  clearCachedWorkspaceToken,
+  getCachedWorkspaceToken,
+  refreshWorkspaceAccessToken
+} from "../firebase";
+
+export interface WorkspaceDispatchResult {
+  gmailSent: boolean;
+  calendarCreated: boolean;
+  calendarHtmlLink?: string;
+  errors: string[];
+}
+
+function toBase64Utf8(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function toBase64UrlUtf8(str: string): string {
+  return toBase64Utf8(str)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function formatTimezoneOffset(dateObj: Date): string {
+  const offsetMinutes = -dateObj.getTimezoneOffset();
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const absMins = Math.abs(offsetMinutes);
+  const hh = String(Math.floor(absMins / 60)).padStart(2, "0");
+  const mm = String(absMins % 60).padStart(2, "0");
+  return `${sign}${hh}:${mm}`;
+}
+
+function buildBookingStartEndISO(booking: Booking): {
+  startDateTime: string;
+  endDateTime: string;
+  timeZone: string;
+} {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+  const parts = (booking.timeSlot || "14:00 - 16:00").split("-").map((s) => s.trim());
+  const startRaw = parts[0] && /^\d{2}:\d{2}$/.test(parts[0]) ? parts[0] : "14:00";
+  const endRaw = parts[1] && /^\d{2}:\d{2}$/.test(parts[1]) ? parts[1] : "16:00";
+
+  const [y, m, d] = booking.date.split("-").map(Number);
+  const [sh, sm] = startRaw.split(":").map(Number);
+  const [eh, em] = endRaw.split(":").map(Number);
+
+  const startDate = new Date(y, (m || 1) - 1, d || 1, sh || 0, sm || 0, 0);
+  const endDate = new Date(y, (m || 1) - 1, d || 1, eh || 0, em || 0, 0);
+
+  // If end time is earlier or equal to start time (overnight session), advance endDate by 1 day
+  if (endDate.getTime() <= startDate.getTime()) {
+    endDate.setDate(endDate.getDate() + 1);
+  }
+
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const toLocalISO = (dt: Date) =>
+    `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}:00${formatTimezoneOffset(dt)}`;
+
+  return {
+    startDateTime: toLocalISO(startDate),
+    endDateTime: toLocalISO(endDate),
+    timeZone
+  };
+}
+
+export async function sendBookingViaGmail(
+  booking: Booking,
+  accessToken: string
+): Promise<void> {
+  const recipients = ALLOWED_ADMIN_EMAILS.join(", ");
+  const subjectText = `JAM JUNCTION Booking: ${booking.clientName} (${booking.date}, ${booking.timeSlot})`;
+  const encodedSubject = `=?UTF-8?B?${toBase64Utf8(subjectText)}?=`;
+
+  const bodyLines = [
+    `New Studio Booking Confirmed — JAM JUNCTION`,
+    ``,
+    `Band / Client Name: ${booking.clientName}`,
+    `Phone Number: ${booking.phoneNumber || "Not provided"}`,
+    `Date: ${booking.date}`,
+    `Time Slot (24-Hr): ${booking.timeSlot}`,
+    `Duration: ${booking.hours} Hour${booking.hours !== 1 ? "s" : ""}`,
+    `Session Mode: ${booking.type}`,
+    `Hourly Rate: ₹${booking.finalRate}/hr`,
+    `Total Amount: ₹${booking.totalAmount.toLocaleString()}`,
+    ``,
+    `Synced automatically to authorized studio Gmail accounts & Google Calendar.`
+  ];
+
+  const bodyPlain = bodyLines.join("\r\n");
+  const rawEmail = [
+    `To: ${recipients}`,
+    `Subject: ${encodedSubject}`,
+    `MIME-Version: 1.0`,
+    `Content-Type: text/plain; charset="UTF-8"`,
+    `Content-Transfer-Encoding: base64`,
+    ``,
+    toBase64Utf8(bodyPlain)
+  ].join("\r\n");
+
+  const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      raw: toBase64UrlUtf8(rawEmail)
+    })
+  });
+
+  if (res.status === 401) {
+    clearCachedWorkspaceToken();
+    throw new Error("Gmail authorization expired. Please reconnect Google.");
+  }
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new Error(`Gmail API error (${res.status}): ${errBody || res.statusText}`);
+  }
+}
+
+export async function createBookingCalendarEvent(
+  booking: Booking,
+  accessToken: string
+): Promise<{ htmlLink?: string }> {
+  const { startDateTime, endDateTime, timeZone } = buildBookingStartEndISO(booking);
+
+  const eventPayload = {
+    summary: `JAM JUNCTION: ${booking.clientName} (${booking.type})`,
+    location: "JAM JUNCTION Studio",
+    description: [
+      `Band / Client: ${booking.clientName}`,
+      `Phone: ${booking.phoneNumber || "Not provided"}`,
+      `Session Type: ${booking.type}`,
+      `Time Slot: ${booking.timeSlot} (${booking.hours} hrs)`,
+      `Rate: ₹${booking.finalRate}/hr`,
+      `Total Bill: ₹${booking.totalAmount.toLocaleString()}`
+    ].join("\n"),
+    start: {
+      dateTime: startDateTime,
+      timeZone
+    },
+    end: {
+      dateTime: endDateTime,
+      timeZone
+    },
+    attendees: ALLOWED_ADMIN_EMAILS.map((email) => ({ email })),
+    reminders: {
+      useDefault: true
+    }
+  };
+
+  const res = await fetch(
+    "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(eventPayload)
+    }
+  );
+
+  if (res.status === 401) {
+    clearCachedWorkspaceToken();
+    throw new Error("Google Calendar authorization expired. Please reconnect Google.");
+  }
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    throw new Error(`Google Calendar API error (${res.status}): ${errBody || res.statusText}`);
+  }
+
+  const data = await res.json();
+  return { htmlLink: data.htmlLink };
+}
+
+export async function dispatchBookingToAdmins(
+  booking: Booking,
+  options: { sendGmail: boolean; addCalendar: boolean }
+): Promise<WorkspaceDispatchResult> {
+  const errors: string[] = [];
+  let gmailSent = false;
+  let calendarCreated = false;
+  let calendarHtmlLink: string | undefined;
+
+  let token = getCachedWorkspaceToken();
+  if (!token) {
+    token = await refreshWorkspaceAccessToken();
+  }
+
+  if (options.sendGmail) {
+    try {
+      await sendBookingViaGmail(booking, token);
+      gmailSent = true;
+    } catch (err: unknown) {
+      errors.push(err instanceof Error ? err.message : "Failed to send Gmail notification.");
+    }
+  }
+
+  if (options.addCalendar) {
+    try {
+      const calRes = await createBookingCalendarEvent(booking, token);
+      calendarCreated = true;
+      calendarHtmlLink = calRes.htmlLink;
+    } catch (err: unknown) {
+      errors.push(err instanceof Error ? err.message : "Failed to create Google Calendar event.");
+    }
+  }
+
+  return {
+    gmailSent,
+    calendarCreated,
+    calendarHtmlLink,
+    errors
+  };
+}
