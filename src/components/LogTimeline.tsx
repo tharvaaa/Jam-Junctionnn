@@ -23,7 +23,8 @@ import {
   Phone,
   Radio,
   MessageSquare,
-  Pencil
+  Pencil,
+  Upload
 } from "lucide-react";
 import LiveCountdown from "./LiveCountdown";
 import EditBookingModal from "./EditBookingModal";
@@ -39,6 +40,7 @@ interface LogTimelineProps {
   onUpdateBookingStatus?: (id: string, newStatus: any, updates?: Partial<Booking>) => void;
   onUpdateBooking?: (id: string, updates: Partial<Booking>) => Promise<void> | void;
   onWorkspaceTokenChange?: (connected: boolean) => void;
+  onOpenImport?: () => void;
 }
 
 export default function LogTimeline({
@@ -49,7 +51,8 @@ export default function LogTimeline({
   onClearAllLogs,
   onUpdateBookingStatus,
   onUpdateBooking,
-  onWorkspaceTokenChange
+  onWorkspaceTokenChange,
+  onOpenImport
 }: LogTimelineProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("All");
@@ -239,8 +242,19 @@ export default function LogTimeline({
           </div>
         </div>
 
-        {/* Action buttons: Clear All & Dispatch Test */}
+        {/* Action buttons: Import Data, Clear All & Dispatch Test */}
         <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
+          {onOpenImport && (
+            <button
+              type="button"
+              onClick={onOpenImport}
+              className="cursor-pointer bg-slate-50 hover:bg-teal-50 dark:bg-slate-800 dark:hover:bg-teal-950/60 text-slate-700 dark:text-slate-200 hover:text-teal-800 dark:hover:text-teal-300 border border-slate-200 dark:border-slate-700 hover:border-teal-300 dark:hover:border-teal-700 px-3.5 py-2 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              title="Import recovered bookings from WhatsApp messages, notes, or logs"
+            >
+              <Upload className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>Import Data</span>
+            </button>
+          )}
           {showClearConfirm ? (
             <div className="flex items-center gap-2 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 p-1.5 rounded-xl animate-fadeIn">
               <span className="text-xs text-rose-800 dark:text-rose-200 font-semibold px-1.5">Clear all logs?</span>

@@ -106,6 +106,13 @@ export default function EditBookingModal({ booking, onSave, onClose }: EditBooki
   const [customRequests, setCustomRequests] = useState(booking.customRequests || "");
   const [isSaving, setIsSaving] = useState(false);
 
+  const initialAutoTotal = Math.round((booking.finalRate || 0) * (booking.hours || 1));
+  const [customTotalAmount, setCustomTotalAmount] = useState<number | null>(() =>
+    typeof booking.totalAmount === "number" && booking.totalAmount !== initialAutoTotal
+      ? Math.max(0, booking.totalAmount)
+      : null
+  );
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !isSaving) {
@@ -118,7 +125,9 @@ export default function EditBookingModal({ booking, onSave, onClose }: EditBooki
 
   const safeHours = Math.max(0.25, Math.min(24, hours));
   const safeRate = Math.max(0, hourlyRate);
-  const totalAmount = Math.round(safeRate * safeHours);
+  const autoTotalAmount = Math.round(safeRate * safeHours);
+  const totalAmount = customTotalAmount !== null ? Math.max(0, customTotalAmount) : autoTotalAmount;
+  const isCustomTotal = customTotalAmount !== null && customTotalAmount !== autoTotalAmount;
   const safeAdvancePaid = Math.max(0, advancePaid);
   const remainingAmount = Math.max(0, totalAmount - safeAdvancePaid);
 
@@ -460,17 +469,57 @@ export default function EditBookingModal({ booking, onSave, onClose }: EditBooki
             />
           </div>
 
-          {/* Live Payment Summary Box */}
-          <div className="p-3.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 space-y-1.5 text-xs">
-            <div className="flex justify-between items-baseline">
-              <span className="text-slate-600 dark:text-slate-300 font-medium">
-                Total Amount ({safeHours}h @ ₹{safeRate}/hr)
-              </span>
-              <span className="font-mono font-bold text-slate-900 dark:text-white text-sm tabular-nums">
-                ₹{totalAmount.toLocaleString()}
-              </span>
+          {/* Live Payment Summary Box with Optional Final Amount Override */}
+          <div className="p-3.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <label
+                  htmlFor="edit-final-amount"
+                  className="text-slate-700 dark:text-slate-200 font-semibold block"
+                >
+                  Final Amount (₹)
+                </label>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                  {isCustomTotal
+                    ? `Booking calc: ₹${autoTotalAmount.toLocaleString()} (${safeHours}h @ ₹${safeRate}/hr)`
+                    : `Auto: ${safeHours}h @ ₹${safeRate}/hr`}
+                </span>
+                {isCustomTotal && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomTotalAmount(null)}
+                    className="ml-2 text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                  >
+                    Reset to auto
+                  </button>
+                )}
+              </div>
+
+              <div className="relative w-32 shrink-0">
+                <IndianRupee className="absolute left-2.5 top-2 h-3.5 w-3.5 text-teal-600 dark:text-teal-400 pointer-events-none" />
+                <input
+                  id="edit-final-amount"
+                  type="number"
+                  min={0}
+                  step={50}
+                  value={totalAmount}
+                  onChange={(e) => {
+                    if (e.target.value === "") {
+                      setCustomTotalAmount(0);
+                      return;
+                    }
+                    const val = parseInt(e.target.value, 10);
+                    if (isNaN(val)) return;
+                    const clamped = Math.max(0, val);
+                    setCustomTotalAmount(clamped === autoTotalAmount ? null : clamped);
+                  }}
+                  className="w-full pl-7 pr-2.5 py-1.5 rounded-lg text-sm font-mono font-bold text-right bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/30 tabular-nums"
+                  title="Edit final amount paid or leave as calculated from booking"
+                />
+              </div>
             </div>
-            <div className="flex justify-between items-baseline">
+
+            <div className="flex justify-between items-baseline pt-1 border-t border-teal-200/60 dark:border-teal-800/60">
               <span className="text-slate-600 dark:text-slate-300 font-medium">Advance Paid</span>
               <span
                 className={`font-mono font-bold text-sm tabular-nums ${

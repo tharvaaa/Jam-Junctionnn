@@ -20,10 +20,14 @@ import {
   Layers,
   Phone,
   Radio,
-  Pencil
+  Pencil,
+  Upload,
+  X,
+  RotateCcw
 } from "lucide-react";
 import LiveCountdown from "./LiveCountdown";
 import EditBookingModal from "./EditBookingModal";
+import { getStartTimeSortKey } from "../services/bookingImportParser";
 
 interface DailyScheduleProps {
   bookings: Booking[];
@@ -31,6 +35,7 @@ interface DailyScheduleProps {
   onUpdateBooking?: (id: string, updates: Partial<Booking>) => void;
   onDeleteBooking: (id: string) => void;
   onClearAllBookings?: () => void;
+  onOpenImport?: () => void;
 }
 
 export default function DailySchedule({
@@ -38,10 +43,36 @@ export default function DailySchedule({
   onUpdateBookingStatus,
   onUpdateBooking,
   onDeleteBooking,
-  onClearAllBookings
+  onClearAllBookings,
+  onOpenImport
 }: DailyScheduleProps) {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
+  const [editingAmountId, setEditingAmountId] = useState<string | null>(null);
+  const [editingAmountValue, setEditingAmountValue] = useState<string>("");
+
+  const startEditingFinalAmount = (booking: Booking) => {
+    setEditingAmountId(booking.id);
+    setEditingAmountValue(String(booking.totalAmount));
+  };
+
+  const cancelEditingFinalAmount = () => {
+    setEditingAmountId(null);
+    setEditingAmountValue("");
+  };
+
+  const saveFinalAmount = (booking: Booking) => {
+    if (!onUpdateBooking) {
+      cancelEditingFinalAmount();
+      return;
+    }
+    const parsed = parseInt(editingAmountValue, 10);
+    const nextAmount = Number.isNaN(parsed) ? booking.totalAmount : Math.max(0, parsed);
+    if (nextAmount !== booking.totalAmount) {
+      onUpdateBooking(booking.id, { totalAmount: nextAmount });
+    }
+    cancelEditingFinalAmount();
+  };
 
   const todayDateStr = useMemo(() => {
     const now = new Date();
@@ -94,8 +125,9 @@ export default function DailySchedule({
     if (selectedDate === "all") {
       const dateCmp = b.date.localeCompare(a.date);
       if (dateCmp !== 0) return dateCmp;
-      return (b.createdAt || "").localeCompare(a.createdAt || "");
     }
+    const timeCmp = getStartTimeSortKey(a.timeSlot) - getStartTimeSortKey(b.timeSlot);
+    if (timeCmp !== 0) return timeCmp;
     return (b.createdAt || "").localeCompare(a.createdAt || "");
   });
 
@@ -211,6 +243,18 @@ export default function DailySchedule({
                 </button>
               )}
             </div>
+
+            {onOpenImport && (
+              <button
+                type="button"
+                onClick={onOpenImport}
+                className="cursor-pointer bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/60 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-800 px-3 py-1.5 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                title="Import recovered bookings"
+              >
+                <Upload className="h-3.5 w-3.5 shrink-0" />
+                <span>Import Data</span>
+              </button>
+            )}
 
             {onClearAllBookings &&
               (showClearConfirm ? (
@@ -491,27 +535,128 @@ export default function DailySchedule({
 
                   {/* Price Summary, Status Toggle, and Delete Action Row */}
                   <div className="w-full md:w-auto pt-3 md:pt-0 border-t md:border-t-0 border-slate-200 dark:border-slate-800 flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-3 shrink-0">
-                    <div className="text-left md:text-right">
-                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">Payout Value</span>
-                      <span className="text-xl sm:text-2xl font-extrabold font-mono text-slate-900 dark:text-white block tabular-nums">
-                        ₹{booking.totalAmount.toLocaleString()}
-                      </span>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono block tabular-nums">
-                        ₹{booking.finalRate}/hr &times; {booking.hours}h
-                      </span>
-                      {(booking.advancePaid || 0) > 0 && (
-                        <div className="mt-1 inline-flex flex-wrap items-center md:justify-end gap-1.5 text-[11px] font-mono tabular-nums">
-                          <span className="text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded-md">
-                            Adv ₹{(booking.advancePaid || 0).toLocaleString()}
+                    {(() => {
+                      const calculatedAmount = Math.round(booking.finalRate * booking.hours);
+                      const isCustomAmount = booking.totalAmount !== calculatedAmount;
+                      const isEditingThisAmount = editingAmountId === booking.id;
+
+                      return (
+                        <div className="text-left md:text-right">
+                          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">
+                            Final Amount
                           </span>
-                          {booking.status !== "Completed" && booking.status !== "Cancelled" && (
-                            <span className="text-amber-800 dark:text-amber-300 font-semibold bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 px-1.5 py-0.5 rounded-md">
-                              Bal ₹{Math.max(0, booking.totalAmount - (booking.advancePaid || 0)).toLocaleString()}
+
+                          {isEditingThisAmount ? (
+                            <div className="mt-1 flex items-center md:justify-end gap-1.5 flex-wrap">
+                              <div className="relative w-28">
+                                <span className="absolute left-2.5 top-1.5 text-xs font-mono font-bold text-teal-600 dark:text-teal-400 pointer-events-none">
+                                  ₹
+                                </span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={50}
+                                  autoFocus
+                                  aria-label={`Final amount for ${booking.clientName}`}
+                                  value={editingAmountValue}
+                                  onChange={(e) => setEditingAmountValue(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      saveFinalAmount(booking);
+                                    } else if (e.key === "Escape") {
+                                      cancelEditingFinalAmount();
+                                    }
+                                  }}
+                                  className="w-full pl-6 pr-2 py-1 rounded-lg bg-white dark:bg-slate-950 border border-teal-500 text-sm font-mono font-extrabold text-slate-900 dark:text-white text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-500/30"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => saveFinalAmount(booking)}
+                                title="Save final amount"
+                                className="p-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400 text-white dark:text-slate-950 cursor-pointer transition-colors"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={cancelEditingFinalAmount}
+                                title="Cancel"
+                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer transition-colors"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                              {Number(editingAmountValue) !== calculatedAmount && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingAmountValue(String(calculatedAmount))}
+                                  title={`Reset to booking calculation (₹${calculatedAmount.toLocaleString()})`}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-[11px] font-mono font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  <span>₹{calculatedAmount.toLocaleString()}</span>
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="flex items-center md:justify-end gap-1.5">
+                              <span className="text-xl sm:text-2xl font-extrabold font-mono text-slate-900 dark:text-white tabular-nums">
+                                ₹{booking.totalAmount.toLocaleString()}
+                              </span>
+                              {onUpdateBooking && (
+                                <button
+                                  type="button"
+                                  onClick={() => startEditingFinalAmount(booking)}
+                                  title="Edit final amount paid"
+                                  aria-label={`Edit final amount for ${booking.clientName}`}
+                                  className="p-1 rounded-lg text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/60 transition-colors cursor-pointer"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums flex items-center md:justify-end gap-1.5 flex-wrap">
+                            <span>
+                              ₹{booking.finalRate}/hr &times; {booking.hours}h
                             </span>
+                            {isCustomAmount && (
+                              <>
+                                <span aria-hidden="true">&middot;</span>
+                                <span className="text-teal-700 dark:text-teal-400 font-sans font-semibold">
+                                  Custom
+                                </span>
+                                {onUpdateBooking && !isEditingThisAmount && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateBooking(booking.id, { totalAmount: calculatedAmount })}
+                                    className="text-slate-500 dark:text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 underline underline-offset-2 font-sans cursor-pointer"
+                                    title={`Reset to ₹${calculatedAmount.toLocaleString()}`}
+                                  >
+                                    Reset
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+
+                          {(booking.advancePaid || 0) > 0 && (
+                            <div className="mt-1 inline-flex flex-wrap items-center md:justify-end gap-1.5 text-[11px] font-mono tabular-nums">
+                              <span className="text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded-md">
+                                Adv ₹{(booking.advancePaid || 0).toLocaleString()}
+                              </span>
+                              {booking.status !== "Completed" && booking.status !== "Cancelled" && (
+                                <span className="text-amber-800 dark:text-amber-300 font-semibold bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 px-1.5 py-0.5 rounded-md">
+                                  Bal ₹{Math.max(0, booking.totalAmount - (booking.advancePaid || 0)).toLocaleString()}
+                                </span>
+                              )}
+                            </div>
                           )}
                         </div>
-                      )}
-                    </div>
+                      );
+                    })()}
 
                     {/* Status update selector, Edit & Trash */}
                     <div className="flex items-center gap-2 flex-wrap justify-end">

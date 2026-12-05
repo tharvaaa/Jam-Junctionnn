@@ -13,7 +13,19 @@ import StudioNotes from "./components/StudioNotes";
 import LogTimeline from "./components/LogTimeline";
 import LegalPage from "./components/LegalPage";
 import LoginPage from "./components/LoginPage";
-import { dispatchBookingToAdmins } from "./services/googleWorkspace";
+import ImportBookingsModal, {
+  BulkImportProgress,
+  BulkImportResult
+} from "./components/ImportBookingsModal";
+import { createBookingCalendarEvent, dispatchBookingToAdmins } from "./services/googleWorkspace";
+import {
+  ImportBookingDraft,
+  RECOVERED_BATCH_MARKER,
+  fetchRecoveredBookingsAsset,
+  getLocalTodayISO,
+  parseJamJunctionLogBlocks,
+  sortDraftsChronologically
+} from "./services/bookingImportParser";
 import {
   db,
   auth,
@@ -133,6 +145,16 @@ export default function App() {
   const isAuthenticated = isCloudAuthed || isAllowedAdminEmail(googleSessionEmail);
   const supervisorEmail = currentUser?.email || googleSessionEmail || ADMIN_EMAIL;
 
+  // Import recovered bookings modal state
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+
+  // One-time Firestore auto-sync guards for the user's attached recovery file (data_cfd594d6.txt)
+  const bookingsLoadedRef = useRef(false);
+  const mailLoadedRef = useRef(false);
+  const latestBookingsRef = useRef<Booking[]>([]);
+  const latestEmailLogsRef = useRef<EmailLog[]>([]);
+  const autoRecoveryAttemptedRef = useRef(false);
+
   // Toast notification feedback
   const [activeToast, setActiveToast] = useState<{ id: string; message: string; type: "success" | "info" } | null>(null);
   const firestoreNoticeShownRef = useRef(false);
@@ -227,6 +249,9 @@ export default function App() {
       setEmailLogs([]);
       setAuthError(null);
       firestoreNoticeShownRef.current = false;
+      bookingsLoadedRef.current = false;
+      mailLoadedRef.current = false;
+      autoRecoveryAttemptedRef.current = false;
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not sign out.", "info");
     }
@@ -262,7 +287,116 @@ export default function App() {
       "jazz fusion"
     ];
 
-    const bookingsQuery = query(collection(db, bookingsPath), limit(250));
+    const bookingsQuery = query(collection(db, bookingsPath), limit(500));
+    const maybeAutoRestoreAttachedBookings = async () => {
+      if (
+        autoRecoveryAttemptedRef.current ||
+        !bookingsLoadedRef.current ||
+        !mailLoadedRef.current
+      ) {
+        return;
+      }
+      autoRecoveryAttemptedRef.current = true;
+
+      // Skip if this uploaded batch was already restored to Firestore (checked via Timeline logs)
+      const alreadyMarked = latestEmailLogsRef.current.some(
+        (log) => log.body && log.body.includes(RECOVERED_BATCH_MARKER)
+      );
+      if (alreadyMarked) return;
+
+      try {
+        const rawText = await fetchRecoveredBookingsAsset();
+        const parsed = sortDraftsChronologically(parseJamJunctionLogBlocks(rawText));
+        if (parsed.length === 0) return;
+
+        const existingKeys = new Set(
+          latestBookingsRef.current.map(
+            (b) =>
+              `${b.clientName.trim().toLowerCase()}|${b.date.trim()}|${(b.timeSlot || "").trim().toLowerCase()}`
+          )
+        );
+
+        const toInsert = parsed.filter((d) => {
+          const key = `${d.clientName.trim().toLowerCase()}|${d.date.trim()}|${d.timeSlot.trim().toLowerCase()}`;
+          return !existingKeys.has(key);
+        });
+
+        if (toInsert.length === 0) return;
+
+        const recipientsStr = ALLOWED_ADMIN_EMAILS.join(", ");
+        let insertedCount = 0;
+
+        for (const item of toInsert) {
+          const safeAdvance = Math.max(0, item.advancePaid || 0);
+          const remaining = Math.max(0, item.totalAmount - safeAdvance);
+
+          const bookingPayload: Record<string, unknown> = {
+            clientName: item.clientName.slice(0, 150),
+            date: item.date.slice(0, 30),
+            timeSlot: item.timeSlot.slice(0, 60),
+            type: item.type,
+            defaultRate: item.finalRate,
+            overrideRate: null,
+            finalRate: item.finalRate,
+            hours: item.hours,
+            totalAmount: item.totalAmount,
+            advancePaid: safeAdvance,
+            status: item.status,
+            equipment: [],
+            customRequests: (item.customRequests || "").slice(0, 1000),
+            reminderSent: true,
+            createdAt: serverTimestamp()
+          };
+          if (item.phoneNumber) {
+            bookingPayload.phoneNumber = item.phoneNumber.slice(0, 30);
+          }
+
+          const docRef = await addDoc(collection(db, "bookings"), bookingPayload);
+          insertedCount += 1;
+
+          const mailSubject = (
+            item.originalSubject ||
+            `🎸 ${item.clientName} — Booking Confirmed (${item.type}, ${item.timeSlot}, ${item.hours} hrs @ ₹${item.finalRate}/hr)`
+          ).slice(0, 300);
+
+          const baseBody =
+            item.originalBody ||
+            `Booking Confirmed — JAM JUNCTION\n\nClient / Band Name: ${item.clientName}\n${
+              item.phoneNumber ? `📞 Contact Phone: ${item.phoneNumber}\n` : ""
+            }📅 Date: ${item.date}\n🕒 Slot: ${item.timeSlot}\n⏱️ Duration: ${item.hours} Hour${
+              item.hours !== 1 ? "s" : ""
+            }\n🎸 Session Type: ${item.type} Session (@ ₹${item.finalRate}/hr)\n🎧 Total Bill: ₹${item.totalAmount.toLocaleString()}\n💳 Advance Paid: ₹${safeAdvance.toLocaleString()}\n💰 Remaining to Collect: ₹${remaining.toLocaleString()}\n\nRecipients: ${recipientsStr}`;
+
+          const mailPayload: Record<string, unknown> = {
+            to: recipientsStr.slice(0, 200),
+            adminAlertTo: supervisorEmail.slice(0, 200),
+            clientName: item.clientName.slice(0, 150),
+            subject: mailSubject,
+            body: `${baseBody}\n\nRecovered from ${RECOVERED_BATCH_MARKER}`.slice(0, 24900),
+            bookingId: docRef.id.slice(0, 128),
+            hours: item.hours,
+            totalAmount: item.totalAmount,
+            status: "sent",
+            createdAt: serverTimestamp()
+          };
+          if (item.phoneNumber) {
+            mailPayload.phoneNumber = item.phoneNumber.slice(0, 30);
+          }
+
+          await addDoc(collection(db, "mail"), mailPayload).catch(() => {});
+        }
+
+        if (insertedCount > 0) {
+          showToast(
+            `✓ Restored ${insertedCount} booking${insertedCount !== 1 ? "s" : ""} from your uploaded file to Cloud Firestore.`,
+            "success"
+          );
+        }
+      } catch (err) {
+        console.error("Auto-restore recovery file failed:", err);
+      }
+    };
+
     const unsubscribeBookings = onSnapshot(
       bookingsQuery,
       (snapshot) => {
@@ -283,7 +417,10 @@ export default function App() {
           }
         }
         loaded.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+        latestBookingsRef.current = loaded;
+        bookingsLoadedRef.current = true;
         setBookings(loaded);
+        void maybeAutoRestoreAttachedBookings();
       },
       (error) => {
         reportFirestoreError(error, OperationType.LIST, bookingsPath, "Could not load bookings from Firestore.");
@@ -313,7 +450,7 @@ export default function App() {
     );
 
     const mailPath = "mail";
-    const mailQuery = query(collection(db, mailPath), limit(250));
+    const mailQuery = query(collection(db, mailPath), limit(500));
     const unsubscribeMail = onSnapshot(
       mailQuery,
       (snapshot) => {
@@ -351,7 +488,10 @@ export default function App() {
         });
 
         loadedLogs.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+        latestEmailLogsRef.current = loadedLogs;
+        mailLoadedRef.current = true;
         setEmailLogs(loadedLogs);
+        void maybeAutoRestoreAttachedBookings();
       },
       (error) => {
         reportFirestoreError(error, OperationType.LIST, mailPath, "Could not load timeline logs from Firestore.");
@@ -467,6 +607,191 @@ export default function App() {
     } catch (err) {
       reportFirestoreError(err, OperationType.CREATE, bookingsPath, "Failed to save booking to Cloud Firestore.");
     }
+  };
+
+  // Bulk import recovered bookings directly into Cloud Firestore (no duplicate blocking) + optional Google Calendar sync for upcoming dates
+  const handleBulkImportBookings = async (
+    drafts: ImportBookingDraft[],
+    options: { createCalendarForUpcoming: boolean; sourceLabel?: string },
+    onProgress: (progress: BulkImportProgress) => void
+  ): Promise<BulkImportResult> => {
+    const todayISO = getLocalTodayISO();
+    const recipientsStr = ALLOWED_ADMIN_EMAILS.join(", ");
+    const calendarSkippedOrFailed: string[] = [];
+
+    let savedBookings = 0;
+    let savedTimelineLogs = 0;
+    let calendarEventsCreated = 0;
+
+    const hasUpcomingToSync =
+      options.createCalendarForUpcoming &&
+      drafts.some((d) => d.date >= todayISO && d.status !== "Cancelled" && d.status !== "Completed");
+
+    let workspaceToken = getCachedWorkspaceToken();
+    if (hasUpcomingToSync && !workspaceToken) {
+      try {
+        workspaceToken = await refreshWorkspaceAccessToken(supervisorEmail);
+        setHasWorkspaceToken(true);
+      } catch (err: unknown) {
+        calendarSkippedOrFailed.push(
+          err instanceof Error
+            ? err.message
+            : "Google Calendar permission was not granted; bookings were still saved to Firestore."
+        );
+      }
+    }
+
+    for (let i = 0; i < drafts.length; i++) {
+      const item = drafts[i];
+      onProgress({
+        completed: i,
+        total: drafts.length,
+        currentClient: item.clientName
+      });
+
+      const safeAdvance = Math.max(0, Math.round(item.advancePaid || 0));
+      const safeTotal = Math.max(0, Math.round(item.totalAmount || 0));
+      const safeHours = Math.max(0.25, Math.min(24, item.hours || 1));
+      const safeRate = Math.max(0, Math.round(item.finalRate || 0));
+      const remaining = Math.max(0, safeTotal - safeAdvance);
+
+      const bookingPayload: Record<string, unknown> = {
+        clientName: item.clientName.trim().slice(0, 150),
+        date: item.date.slice(0, 30),
+        timeSlot: item.timeSlot.slice(0, 60),
+        type: item.type,
+        defaultRate: safeRate,
+        overrideRate: null,
+        finalRate: safeRate,
+        hours: safeHours,
+        totalAmount: safeTotal,
+        advancePaid: safeAdvance,
+        status: item.status,
+        equipment: [],
+        customRequests: (item.customRequests || "").slice(0, 1000),
+        reminderSent: true,
+        createdAt: serverTimestamp()
+      };
+      if (item.phoneNumber) {
+        bookingPayload.phoneNumber = item.phoneNumber.slice(0, 30);
+      }
+
+      const docRef = await addDoc(collection(db, "bookings"), bookingPayload);
+      savedBookings += 1;
+
+      const savedBooking: Booking = {
+        id: docRef.id,
+        clientName: item.clientName.trim().slice(0, 150),
+        ...(item.phoneNumber ? { phoneNumber: item.phoneNumber.slice(0, 30) } : {}),
+        date: item.date.slice(0, 30),
+        timeSlot: item.timeSlot.slice(0, 60),
+        type: item.type,
+        defaultRate: safeRate,
+        overrideRate: null,
+        finalRate: safeRate,
+        hours: safeHours,
+        totalAmount: safeTotal,
+        advancePaid: safeAdvance,
+        status: item.status,
+        equipment: [],
+        customRequests: (item.customRequests || "").slice(0, 1000),
+        reminderSent: true,
+        createdAt: new Date().toISOString()
+      };
+
+      const isUpcomingEligible =
+        options.createCalendarForUpcoming &&
+        item.date >= todayISO &&
+        item.status !== "Cancelled" &&
+        item.status !== "Completed";
+
+      let calendarCreatedForRow = false;
+      if (isUpcomingEligible && workspaceToken) {
+        try {
+          await createBookingCalendarEvent(savedBooking, workspaceToken);
+          calendarEventsCreated += 1;
+          calendarCreatedForRow = true;
+        } catch (err: unknown) {
+          calendarSkippedOrFailed.push(
+            `${item.clientName} (${item.date}): ${err instanceof Error ? err.message : "Calendar creation failed."}`
+          );
+          setHasWorkspaceToken(!!getCachedWorkspaceToken());
+        }
+      }
+
+      const mailSubject = (
+        item.originalSubject ||
+        `🎸 ${savedBooking.clientName} — Booking Confirmed (${savedBooking.type}, ${savedBooking.timeSlot}, ${savedBooking.hours} hrs @ ₹${savedBooking.finalRate}/hr)`
+      ).slice(0, 300);
+
+      const syncSummary = [
+        "Gmail Sent: Skipped (Recovery Import)",
+        calendarCreatedForRow
+          ? "Google Calendar Event: Added"
+          : item.calendarAlreadyAdded
+          ? "Google Calendar Event: Previously Added"
+          : "Google Calendar Event: Skipped"
+      ].join("\n");
+
+      const mailBody = (
+        item.originalBody
+          ? `${item.originalBody}\n\nImported via ${options.sourceLabel || "Recovery Importer"}`
+          : `Booking Confirmed — JAM JUNCTION (Recovered Import)\n\nClient / Band Name: ${savedBooking.clientName}\n${
+              savedBooking.phoneNumber ? `📞 Contact Phone: ${savedBooking.phoneNumber}\n` : ""
+            }📅 Date: ${savedBooking.date}\n🕒 Slot: ${savedBooking.timeSlot}\n⏱️ Duration: ${
+              savedBooking.hours
+            } Hour${savedBooking.hours !== 1 ? "s" : ""}\n🎸 Session Type: ${
+              savedBooking.type
+            } Session (@ ₹${savedBooking.finalRate}/hr)\n🎧 Total Bill: ₹${savedBooking.totalAmount.toLocaleString()}\n💳 Advance Paid: ₹${safeAdvance.toLocaleString()}\n💰 Remaining to Collect: ₹${remaining.toLocaleString()}${
+              savedBooking.customRequests ? `\n📝 Notes: ${savedBooking.customRequests}` : ""
+            }\n📌 Status: ${savedBooking.status}\n\nRecipients: ${recipientsStr}\n${syncSummary}\nSource: ${
+              options.sourceLabel || "Imported Text"
+            }`
+      ).slice(0, 24900);
+
+      const mailPayload: Record<string, unknown> = {
+        to: recipientsStr.slice(0, 200),
+        adminAlertTo: supervisorEmail.slice(0, 200),
+        clientName: savedBooking.clientName,
+        subject: mailSubject,
+        body: mailBody,
+        bookingId: docRef.id.slice(0, 128),
+        hours: savedBooking.hours,
+        totalAmount: savedBooking.totalAmount,
+        status: "sent",
+        createdAt: serverTimestamp()
+      };
+      if (savedBooking.phoneNumber) {
+        mailPayload.phoneNumber = savedBooking.phoneNumber;
+      }
+
+      try {
+        await addDoc(collection(db, "mail"), mailPayload);
+        savedTimelineLogs += 1;
+      } catch {
+        // Non-blocking timeline log write
+      }
+
+      onProgress({
+        completed: i + 1,
+        total: drafts.length,
+        currentClient: item.clientName
+      });
+    }
+
+    showToast(
+      `✓ Imported ${savedBookings} booking${savedBookings !== 1 ? "s" : ""} to Cloud Firestore${
+        calendarEventsCreated > 0 ? ` & added ${calendarEventsCreated} to Google Calendar` : ""
+      }.`,
+      "success"
+    );
+
+    return {
+      savedBookings,
+      savedTimelineLogs,
+      calendarEventsCreated,
+      calendarSkippedOrFailed
+    };
   };
 
   const handleUpdateBookingStatus = async (id: string, newStatus: BookingStatus, updates?: Partial<Booking>) => {
@@ -829,6 +1154,16 @@ export default function App() {
           </div>
         </nav>
 
+        {/* IMPORT RECOVERED BOOKINGS MODAL */}
+        {isImportModalOpen && (
+          <ImportBookingsModal
+            onClose={() => setIsImportModalOpen(false)}
+            onImportBookings={handleBulkImportBookings}
+            onNavigateTab={setActiveTab}
+            hasWorkspaceToken={hasWorkspaceToken}
+          />
+        )}
+
         {/* RENDER ACTIVE TAB WITH REAL-TIME FIRESTORE DATA */}
         <div className="animate-fadeIn">
           {activeTab === "entry" && (
@@ -839,6 +1174,7 @@ export default function App() {
               onUpdateBookingStatus={handleUpdateBookingStatus}
               onUpdateBooking={handleUpdateBooking}
               hasWorkspaceToken={hasWorkspaceToken}
+              onOpenImport={() => setIsImportModalOpen(true)}
             />
           )}
 
@@ -849,6 +1185,7 @@ export default function App() {
               onUpdateBooking={handleUpdateBooking}
               onDeleteBooking={handleDeleteBooking}
               onClearAllBookings={handleClearAllBookings}
+              onOpenImport={() => setIsImportModalOpen(true)}
             />
           )}
 
@@ -862,6 +1199,7 @@ export default function App() {
               onUpdateBookingStatus={handleUpdateBookingStatus}
               onUpdateBooking={handleUpdateBooking}
               onWorkspaceTokenChange={setHasWorkspaceToken}
+              onOpenImport={() => setIsImportModalOpen(true)}
             />
           )}
 

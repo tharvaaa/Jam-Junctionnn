@@ -18,13 +18,15 @@ import {
   Play,
   Mail,
   X,
-  Pencil
+  Pencil,
+  Upload
 } from "lucide-react";
 import CalendarPicker from "./CalendarPicker";
 import TimeSlotPicker, { formatTime12 } from "./TimeSlotPicker";
 import LiveCountdown from "./LiveCountdown";
 import EditBookingModal from "./EditBookingModal";
 import { ALLOWED_ADMIN_EMAILS } from "../firebase";
+import { getStartTimeSortKey } from "../services/bookingImportParser";
 
 export interface BookingSyncOptions {
   sendGmail: boolean;
@@ -38,6 +40,7 @@ interface BookingEntryProps {
   onUpdateBookingStatus?: (id: string, newStatus: BookingStatus, updates?: Partial<Booking>) => void;
   onUpdateBooking?: (id: string, updates: Partial<Booking>) => void;
   hasWorkspaceToken?: boolean;
+  onOpenImport?: () => void;
 }
 
 function timeToMinutes(timeStr: string): number {
@@ -77,7 +80,8 @@ export default function BookingEntry({
   bookings = [],
   onUpdateBookingStatus,
   onUpdateBooking,
-  hasWorkspaceToken = false
+  hasWorkspaceToken = false,
+  onOpenImport
 }: BookingEntryProps) {
   const todayISO = getTodayISO();
 
@@ -220,7 +224,7 @@ export default function BookingEntry({
     .sort((a, b) => {
       const pDiff = statusPriority[a.status] - statusPriority[b.status];
       if (pDiff !== 0) return pDiff;
-      return (a.timeSlot || "").localeCompare(b.timeSlot || "");
+      return getStartTimeSortKey(a.timeSlot) - getStartTimeSortKey(b.timeSlot);
     });
 
   return (
@@ -405,12 +409,25 @@ export default function BookingEntry({
             </div>
           </div>
 
-          {submitSuccess && lastLoggedBooking && (
-            <span className="text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 rounded-lg flex items-center gap-1.5 animate-fadeIn">
-              <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Confirmed: {lastLoggedBooking.name}</span>
-            </span>
-          )}
+          <div className="flex items-center gap-2 flex-wrap">
+            {submitSuccess && lastLoggedBooking && (
+              <span className="text-xs font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1 rounded-lg flex items-center gap-1.5 animate-fadeIn">
+                <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Confirmed: {lastLoggedBooking.name}</span>
+              </span>
+            )}
+            {onOpenImport && (
+              <button
+                type="button"
+                onClick={onOpenImport}
+                className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-teal-50 dark:bg-slate-800 dark:hover:bg-teal-950/60 border border-slate-200 dark:border-slate-700 hover:border-teal-300 dark:hover:border-teal-700 text-slate-700 dark:text-slate-200 hover:text-teal-800 dark:hover:text-teal-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                title="Import recovered bookings from WhatsApp messages, notes, or logs"
+              >
+                <Upload className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span>Import Data</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <form onSubmit={handlePrepareBooking} className="space-y-4">
