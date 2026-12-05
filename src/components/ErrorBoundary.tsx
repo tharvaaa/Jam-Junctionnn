@@ -49,16 +49,16 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
       }
 
       return (
-        <div className="min-h-screen bg-[#0A0A0A] text-[#F5F5F7] flex items-center justify-center p-4 font-sans">
-          <div className="max-w-md w-full rounded-2xl bg-[#14141E] border border-red-500/40 p-6 space-y-4 shadow-2xl">
-            <h2 className="text-lg font-bold text-white">JAM JUNCTION encountered an error</h2>
-            <p className="text-xs font-mono text-red-200 bg-red-950/40 border border-red-500/30 rounded-xl p-3 break-words">
+        <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex items-center justify-center p-4 font-sans">
+          <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200 p-6 space-y-4 shadow-lg">
+            <h2 className="text-lg font-bold text-slate-900">JAM JUNCTION encountered an error</h2>
+            <p className="text-xs font-mono text-rose-800 bg-rose-50 border border-rose-200 rounded-xl p-3 break-words">
               {displayMessage}
             </p>
             <button
               type="button"
               onClick={this.handleReload}
-              className="w-full py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+              className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
             >
               Reload Dashboard
             </button>

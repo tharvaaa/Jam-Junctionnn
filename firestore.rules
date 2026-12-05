@@ -24,7 +24,9 @@ service cloud.firestore {
         && request.auth.token.email is string
         && request.auth.token.email.lower() in [
           'narkhedeatharva2106@gmail.com',
-          'vinod.narkhede@gmail.com'
+          'vinod.narkhede@gmail.com',
+          'rahul_bobde@hotmail.com',
+          'atharvanarkhede71@gmail.com'
         ];
     }
 
@@ -103,7 +105,7 @@ service cloud.firestore {
       allow read: if isSignedIn();
     }
 
-    // Bookings collection: strictly restricted to the two authorized studio admins
+    // Bookings collection: strictly restricted to authorized studio admins
     match /bookings/{bookingId} {
       allow get: if isAuthorizedAdmin() && isValidId(bookingId);
       allow list: if isAuthorizedAdmin();
@@ -120,7 +122,7 @@ service cloud.firestore {
       allow delete: if isAuthorizedAdmin() && isValidId(bookingId);
     }
 
-    // Studio notes collection: strictly restricted to the two authorized studio admins
+    // Studio notes collection: strictly restricted to authorized studio admins
     match /studio_notes/{noteId} {
       allow get: if isAuthorizedAdmin() && isValidId(noteId);
       allow list: if isAuthorizedAdmin();
@@ -136,7 +138,7 @@ service cloud.firestore {
       allow delete: if isAuthorizedAdmin() && isValidId(noteId);
     }
 
-    // Mail / Email dispatch alerts collection: strictly restricted to the two authorized studio admins
+    // Mail / Email dispatch alerts collection: strictly restricted to authorized studio admins
     match /mail/{mailId} {
       allow get: if isAuthorizedAdmin() && isValidId(mailId);
       allow list: if isAuthorizedAdmin();

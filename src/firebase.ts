@@ -90,7 +90,9 @@ export const auth = getAuth(app);
 export const ADMIN_EMAIL = "narkhedeatharva2106@gmail.com";
 export const ALLOWED_ADMIN_EMAILS = [
   "narkhedeatharva2106@gmail.com",
-  "vinod.narkhede@gmail.com"
+  "vinod.narkhede@gmail.com",
+  "rahul_bobde@hotmail.com",
+  "atharvanarkhede71@gmail.com"
 ] as const;
 
 // Google Workspace scopes required for sending booking emails and creating calendar events

@@ -31,28 +31,28 @@ export default function LoginPage({
   };
 
   return (
-    <div className="min-h-screen text-[#F5F5F7] bg-[#0A0A0A] relative overflow-hidden font-sans flex flex-col items-center justify-between px-4 py-8 selection:bg-purple-500/30 selection:text-white">
+    <div className="min-h-screen text-[#0F172A] bg-[#F8FAFC] relative overflow-hidden font-sans flex flex-col items-center justify-between px-4 py-8 selection:bg-teal-100 selection:text-teal-900">
       <InteractiveBackground />
 
       <div className="flex-1 w-full flex items-center justify-center relative z-10">
-        <div className="w-full max-w-md glass-panel rounded-3xl p-6 sm:p-8 border border-white/10 shadow-2xl space-y-6 animate-fadeIn">
+        <div className="w-full max-w-md bg-white rounded-3xl p-7 sm:p-9 border border-slate-200 shadow-lg shadow-slate-900/5 space-y-6 animate-fadeIn">
           {/* Studio Brand Header */}
           <div className="text-center space-y-2.5">
-            <div className="mx-auto h-14 w-14 rounded-2xl bg-gradient-to-br from-purple-600/30 via-pink-600/20 to-indigo-600/30 border border-purple-500/40 flex items-center justify-center shadow-lg shadow-purple-500/20">
-              <Disc3 className="h-7 w-7 text-purple-300" />
+            <div className="mx-auto h-14 w-14 rounded-2xl bg-teal-50 border border-teal-200 flex items-center justify-center shadow-sm">
+              <Disc3 className="h-7 w-7 text-teal-600" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black uppercase tracking-widest text-white drop-shadow-md">
+            <h1 className="text-2xl sm:text-3xl font-extrabold uppercase tracking-[0.16em] text-slate-900">
               JAM JUNCTION
             </h1>
-            <p className="text-xs text-gray-400 font-mono">
+            <p className="text-xs text-slate-500 font-medium">
               Studio Operations &amp; Booking Console
             </p>
           </div>
 
           {/* Error Feedback */}
           {authError && (
-            <div className="p-3.5 rounded-xl bg-red-950/50 border border-red-500/40 text-red-200 text-xs flex items-start gap-2.5 animate-fadeIn">
-              <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 animate-fadeIn">
+              <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
               <span className="leading-relaxed">{authError}</span>
             </div>
           )}
@@ -63,11 +63,11 @@ export default function LoginPage({
               type="button"
               onClick={handleSignIn}
               disabled={isLoading}
-              className="w-full h-12 px-4 rounded-xl bg-white hover:bg-gray-100 active:bg-gray-200 text-[#1f1f1f] font-medium text-sm border border-[#747775]/30 shadow-lg transition-all duration-200 flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full h-12 px-4 rounded-xl bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 font-semibold text-sm border border-slate-300 shadow-sm hover:shadow transition-all duration-150 flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {isLoading ? (
                 <>
-                  <div className="h-4 w-4 border-2 border-[#1f1f1f] border-t-transparent rounded-full animate-spin" />
+                  <div className="h-4 w-4 border-2 border-teal-600 border-t-transparent rounded-full animate-spin" />
                   <span>Connecting Google Account...</span>
                 </>
               ) : (
@@ -102,7 +102,7 @@ export default function LoginPage({
               )}
             </button>
 
-            <p className="text-[11px] text-center text-gray-500 font-mono">
+            <p className="text-[11px] text-center text-slate-500">
               Authorized studio accounts only.
             </p>
           </div>
@@ -110,25 +110,25 @@ export default function LoginPage({
       </div>
 
       {/* Public Legal Links */}
-      <footer className="relative z-10 pt-6 flex items-center justify-center gap-4 text-[11px] font-mono text-gray-500">
+      <footer className="relative z-10 pt-6 flex items-center justify-center gap-4 text-xs text-slate-500">
         <a
           href="/privacy.html"
           onClick={(e) => {
             e.preventDefault();
             onNavigateLegal("privacy");
           }}
-          className="hover:text-purple-300 underline transition-colors"
+          className="hover:text-teal-700 underline underline-offset-2 transition-colors"
         >
           Privacy Policy
         </a>
-        <span>&bull;</span>
+        <span className="text-slate-300">&bull;</span>
         <a
           href="/terms.html"
           onClick={(e) => {
             e.preventDefault();
             onNavigateLegal("terms");
           }}
-          className="hover:text-purple-300 underline transition-colors"
+          className="hover:text-teal-700 underline underline-offset-2 transition-colors"
         >
           Terms of Service
         </a>

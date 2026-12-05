@@ -14,19 +14,19 @@ import LogTimeline from "./components/LogTimeline";
 import LegalPage from "./components/LegalPage";
 import LoginPage from "./components/LoginPage";
 import { dispatchBookingToAdmins } from "./services/googleWorkspace";
-import { 
+import {
   db,
   auth,
-  testConnection, 
-  collection, 
-  doc, 
-  setDoc, 
-  updateDoc, 
-  deleteDoc, 
-  onSnapshot, 
+  testConnection,
+  collection,
+  doc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
   query,
   limit,
-  handleFirestoreError, 
+  handleFirestoreError,
   OperationType,
   ADMIN_EMAIL,
   ALLOWED_ADMIN_EMAILS,
@@ -40,9 +40,15 @@ import {
   User
 } from "./firebase";
 
-import { 
-  Calendar, Sliders, IndianRupee, BookOpen, 
-  Mail, RefreshCw, LogOut
+import {
+  Calendar,
+  Sliders,
+  IndianRupee,
+  BookOpen,
+  Mail,
+  RefreshCw,
+  LogOut,
+  Disc3
 } from "lucide-react";
 
 function getLegalPageFromLocation(): "privacy" | "terms" | null {
@@ -83,6 +89,8 @@ function writeLocalCache<T>(key: string, value: T): void {
   }
 }
 
+type AppTabId = "entry" | "schedule" | "timeline" | "revenue" | "notes";
+
 export default function App() {
   const [legalPage, setLegalPage] = useState<"privacy" | "terms" | null>(() => getLegalPageFromLocation());
 
@@ -94,13 +102,13 @@ export default function App() {
     }
   };
 
-  // App persistent state synced via Cloud Firestore for both authorized owners
+  // App persistent state synced via Cloud Firestore for authorized studio accounts
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [notes, setNotes] = useState<StudioNote[]>([]);
   const [emailLogs, setEmailLogs] = useState<EmailLog[]>([]);
-  
-  // Navigation tabs: BOOKINGS, Live Schedule, Timeline, Revenue Analytics, Studio Scratchpad
-  const [activeTab, setActiveTab] = useState<"entry" | "schedule" | "timeline" | "revenue" | "notes">("entry");
+
+  // Navigation tabs: Bookings, Live Schedule, Timeline, Revenue Analytics, Studio Scratchpad
+  const [activeTab, setActiveTab] = useState<AppTabId>("entry");
 
   // Firebase Auth & Google Workspace OAuth State
   const [authReady, setAuthReady] = useState(false);
@@ -120,7 +128,7 @@ export default function App() {
     const id = Math.random().toString();
     setActiveToast({ id, message, type });
     setTimeout(() => {
-      setActiveToast((current) => current?.id === id ? null : current);
+      setActiveToast((current) => (current?.id === id ? null : current));
     }, 5500);
   };
 
@@ -222,7 +230,7 @@ export default function App() {
     try {
       await refreshWorkspaceAccessToken(supervisorEmail);
       setHasWorkspaceToken(true);
-      showToast("Gmail & Google Calendar sync reconnected for both studio accounts.", "success");
+      showToast("Gmail & Google Calendar sync reconnected for authorized studio accounts.", "success");
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not connect Google sync.", "info");
     }
@@ -242,8 +250,13 @@ export default function App() {
     const bookingsPath = "bookings";
     const testIds = new Set(["b1", "b2", "b3", "b4", "b5", "b6", "b7"]);
     const testBandKeywords = [
-      "paranoid sunsets", "symphony of echoes", "riya & friends",
-      "velvet anthems", "sublime resonance", "late night beats", "jazz fusion"
+      "paranoid sunsets",
+      "symphony of echoes",
+      "riya & friends",
+      "velvet anthems",
+      "sublime resonance",
+      "late night beats",
+      "jazz fusion"
     ];
 
     const bookingsQuery = query(collection(db, bookingsPath), limit(250));
@@ -336,7 +349,7 @@ export default function App() {
     };
   }, [authReady, authenticatedUid, authenticatedEmail, supervisorEmail]);
 
-  // Save Booking + Dispatch via Real Gmail API & Google Calendar API to both authorized Gmail IDs
+  // Save Booking + Dispatch via Real Gmail API & Google Calendar API to all authorized accounts
   const handleAddBooking = async (newBooking: Booking, syncOptions: BookingSyncOptions) => {
     const bookingsPath = "bookings";
     const mailPath = "mail";
@@ -438,7 +451,7 @@ export default function App() {
       }
 
       if (gmailSent && calendarCreated) {
-        showToast(`✓ Booking saved, emailed via Gmail & added to Google Calendar for both owners!`, "success");
+        showToast(`✓ Booking saved, emailed via Gmail & added to Google Calendar for all studio accounts!`, "success");
       } else if (gmailSent || calendarCreated) {
         const channel = gmailSent ? "Gmail" : "Google Calendar";
         showToast(
@@ -610,11 +623,11 @@ export default function App() {
   // Wait for initial Firebase Auth state check
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center relative overflow-hidden">
+      <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex items-center justify-center relative overflow-hidden">
         <InteractiveBackground />
         <div className="relative z-10 flex flex-col items-center gap-3">
-          <div className="h-8 w-8 border-2 border-purple-500 border-t-transparent rounded-full animate-spin" />
-          <span className="text-xs font-mono uppercase tracking-widest text-gray-400">
+          <div className="h-8 w-8 border-2 border-teal-600 border-t-transparent rounded-full animate-spin" />
+          <span className="text-xs font-mono uppercase tracking-widest text-slate-500">
             Loading JAM JUNCTION...
           </span>
         </div>
@@ -622,7 +635,7 @@ export default function App() {
     );
   }
 
-  // Gate dashboard behind Google Auth LoginPage for the two authorized studio accounts
+  // Gate dashboard behind Google Auth LoginPage for authorized studio accounts
   if (!isAuthenticated) {
     return (
       <LoginPage
@@ -633,140 +646,115 @@ export default function App() {
     );
   }
 
+  const navTabs: {
+    id: AppTabId;
+    label: string;
+    shortLabel: string;
+    icon: typeof Sliders;
+  }[] = [
+    { id: "entry", label: "Bookings", shortLabel: "Bookings", icon: Sliders },
+    { id: "schedule", label: "Live Schedule", shortLabel: "Schedule", icon: Calendar },
+    { id: "timeline", label: "Timeline", shortLabel: "Timeline", icon: Mail },
+    { id: "revenue", label: "Revenue Analytics", shortLabel: "Revenue", icon: IndianRupee },
+    { id: "notes", label: "Studio Scratchpad", shortLabel: "Notes", icon: BookOpen }
+  ];
+
   return (
-    <div className="min-h-screen text-[#F5F5F7] bg-[#0A0A0A] relative overflow-x-hidden font-sans selection:bg-purple-500/30 selection:text-white pb-8">
-      
-      {/* Dynamic drifting canvas behind the glass cards */}
+    <div className="min-h-screen text-[#0F172A] bg-[#F8FAFC] relative overflow-x-hidden font-sans selection:bg-teal-100 selection:text-teal-900 pb-10">
+      {/* Serene off-white ambient backdrop */}
       <InteractiveBackground />
 
       {/* FLOATING ACTION TOAST BOX */}
       {activeToast && (
-        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-6 sm:max-w-sm z-50 p-3.5 rounded-xl glass-popup shadow-xl pointer-events-auto border border-purple-500/40 flex items-center gap-3 animate-fadeIn">
-          <div className="h-2 w-2 rounded-full bg-purple-500 animate-ping shrink-0" />
-          <p className="text-xs text-white font-semibold">{activeToast.message}</p>
+        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-6 sm:max-w-sm z-50 p-3.5 rounded-xl bg-white shadow-lg border border-teal-200 pointer-events-auto flex items-center gap-3 animate-fadeIn">
+          <div className="h-2.5 w-2.5 rounded-full bg-teal-600 shrink-0" />
+          <p className="text-xs text-slate-800 font-semibold leading-snug">{activeToast.message}</p>
         </div>
       )}
 
       {/* TOP MASTER LEVEL HEADER */}
-      <header className="sticky top-0 z-40 bg-black/45 backdrop-filter backdrop-blur-md border-b border-white/5 px-3 sm:px-4 md:px-8 py-2.5 sm:py-3 pointer-events-auto">
+      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200 px-3 sm:px-5 md:px-8 py-3 pointer-events-auto">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
-          
-          {/* Left spacer on desktop to keep brand centered */}
-          <div className="hidden md:flex items-center gap-2 text-[11px] font-mono text-gray-400 truncate max-w-[230px]">
-            <span className="truncate" title={supervisorEmail}>{supervisorEmail}</span>
+          {/* Left signed-in account indicator on desktop */}
+          <div className="hidden lg:flex items-center gap-2 text-xs font-mono text-slate-500 truncate max-w-[240px]">
+            <span className="h-2 w-2 rounded-full bg-teal-500 shrink-0" />
+            <span className="truncate" title={supervisorEmail}>
+              {supervisorEmail}
+            </span>
           </div>
 
-          {/* Centered Large Bold Single Color Brand Title */}
-          <div className="flex-1 flex items-center justify-start sm:justify-center min-w-0">
-            <h1 className="text-lg sm:text-2xl md:text-3xl font-black uppercase tracking-widest text-white select-none drop-shadow-md font-sans truncate">
+          {/* Centered Studio Wordmark */}
+          <div className="flex-1 flex items-center justify-start lg:justify-center gap-2.5 min-w-0">
+            <div className="h-8 w-8 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center shrink-0">
+              <Disc3 className="h-4 w-4 text-teal-600" />
+            </div>
+            <h1 className="text-base sm:text-xl md:text-2xl font-extrabold uppercase tracking-[0.16em] text-slate-900 select-none font-sans truncate">
               JAM JUNCTION
             </h1>
           </div>
 
-          {/* Right Controls: Google Sync Reconnect (if in-memory token cleared after reload) + Sign Out */}
-          <div className="flex items-center gap-2 justify-end text-xs font-mono shrink-0">
+          {/* Right Controls: Google Sync Reconnect + Sign Out */}
+          <div className="flex items-center gap-2 justify-end text-xs shrink-0">
             {!hasWorkspaceToken && (
               <button
                 onClick={handleConnectGoogleSync}
-                className="bg-purple-600/20 hover:bg-purple-600/40 border border-purple-500/40 text-purple-200 hover:text-white px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer font-bold transition-all duration-300 text-[11px] sm:text-xs"
+                className="bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-700 hover:text-teal-800 px-2.5 sm:px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer font-semibold transition-colors text-xs"
                 title="Reconnect Gmail & Google Calendar sync"
               >
-                <RefreshCw className="h-3 w-3" />
-                <span className="hidden sm:inline">Sync Gmail/Cal</span>
+                <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">Sync Gmail &amp; Cal</span>
                 <span className="sm:hidden">Sync</span>
               </button>
             )}
 
             <button
               onClick={handleLogout}
-              className="bg-white/5 hover:bg-red-950/50 border border-white/10 hover:border-red-500/40 text-gray-300 hover:text-red-200 px-2.5 sm:px-3 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer font-bold transition-all duration-300 text-[11px] sm:text-xs"
+              className="bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-600 hover:text-rose-700 px-2.5 sm:px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer font-semibold transition-colors text-xs"
               title={`Sign out (${supervisorEmail})`}
             >
-              <LogOut className="h-3 w-3" />
+              <LogOut className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
-
         </div>
       </header>
 
       {/* CORE CONTENT BLOCK CONTAINER */}
-      <main className="max-w-7xl mx-auto px-2.5 sm:px-4 md:px-8 pt-2.5 sm:pt-3 space-y-3 relative z-10">
-        
-        {/* INTERACTIVE NAVIGATION TABS: BOOKINGS, Live Schedule, Timeline, Revenue Analytics, Studio Scratchpad */}
-        <div className="grid grid-cols-5 sm:flex sm:items-center gap-1 bg-black/40 p-1 rounded-2xl border border-white/5 max-w-4xl pointer-events-auto">
-          <button
-            onClick={() => setActiveTab("entry")}
-            className={`sm:flex-1 text-center font-bold text-[10px] sm:text-xs uppercase py-2 px-1 sm:px-2 rounded-xl transition duration-300 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 cursor-pointer ${
-              activeTab === "entry"
-                ? "bg-gradient-to-r from-[#1E1E2E] to-purple-950/40 text-white border border-purple-500/40 shadow-inner shadow-purple-500/10"
-                : "text-gray-400 hover:text-white"
-            }`}
-          >
-            <Sliders className="h-4 w-4 shrink-0" />
-            <span className="sm:hidden truncate w-full">Bookings</span>
-            <span className="hidden sm:inline">BOOKINGS</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("schedule")}
-            className={`sm:flex-1 text-center font-bold text-[10px] sm:text-xs uppercase py-2 px-1 sm:px-2 rounded-xl transition duration-300 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 cursor-pointer ${
-              activeTab === "schedule"
-                ? "bg-gradient-to-r from-[#1E1E2E] to-purple-950/40 text-white border border-purple-500/40 shadow-inner"
-                : "text-gray-400 hover:text-white"
-            }`}
-          >
-            <Calendar className="h-4 w-4 shrink-0" />
-            <span className="hidden sm:inline">Live Schedule</span>
-            <span className="sm:hidden truncate w-full">Schedule</span>
-          </button>
-
-          {/* TIMELINE TAB */}
-          <button
-            onClick={() => setActiveTab("timeline")}
-            className={`sm:flex-1 text-center font-bold text-[10px] sm:text-xs uppercase py-2 px-1 sm:px-2 rounded-xl transition duration-300 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 cursor-pointer ${
-              activeTab === "timeline"
-                ? "bg-gradient-to-r from-[#1E1E2E] to-purple-950/40 text-white border border-purple-500/40 shadow-inner"
-                : "text-gray-400 hover:text-white"
-            }`}
-          >
-            <Mail className="h-4 w-4 shrink-0" />
-            <span className="truncate w-full sm:w-auto">Timeline</span>
-          </button>
-
-          {/* REVENUE TAB */}
-          <button
-            onClick={() => setActiveTab("revenue")}
-            className={`sm:flex-1 text-center font-bold text-[10px] sm:text-xs uppercase py-2 px-1 sm:px-2 rounded-xl transition duration-300 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 cursor-pointer ${
-              activeTab === "revenue"
-                ? "bg-gradient-to-r from-[#1E1E2E] to-purple-950/40 text-white border border-purple-500/40 shadow-inner"
-                : "text-gray-400 hover:text-white"
-            }`}
-          >
-            <IndianRupee className="h-4 w-4 shrink-0" />
-            <span className="hidden sm:inline">Revenue Analytics</span>
-            <span className="sm:hidden truncate w-full">Revenue</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("notes")}
-            className={`sm:flex-1 text-center font-bold text-[10px] sm:text-xs uppercase py-2 px-1 sm:px-2 rounded-xl transition duration-300 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 cursor-pointer ${
-              activeTab === "notes"
-                ? "bg-gradient-to-r from-[#1E1E2E] to-purple-950/40 text-white border border-purple-500/40 shadow-inner"
-                : "text-gray-400 hover:text-white"
-            }`}
-          >
-            <BookOpen className="h-4 w-4 shrink-0" />
-            <span className="hidden sm:inline">Studio Scratchpad</span>
-            <span className="sm:hidden truncate w-full">Notes</span>
-          </button>
-        </div>
+      <main className="max-w-7xl mx-auto px-3 sm:px-5 md:px-8 pt-4 sm:pt-5 space-y-5 relative z-10">
+        {/* RESPONSIVE NAVIGATION TAB BAR — Full-width evenly spaced on desktop, clean wrapping grid on mobile with zero overflow */}
+        <nav
+          aria-label="Studio workspace sections"
+          className="w-full bg-white border border-slate-200 rounded-2xl p-1.5 shadow-sm pointer-events-auto"
+        >
+          <div className="flex flex-wrap sm:grid sm:grid-cols-5 gap-1.5">
+            {navTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex-1 min-w-[104px] sm:min-w-0 min-h-[40px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-[13px] font-semibold transition-all duration-150 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? "bg-teal-600 text-white shadow-sm"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
+                  }`}
+                >
+                  <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-white" : "text-slate-500"}`} />
+                  <span className="hidden lg:inline">{tab.label}</span>
+                  <span className="lg:hidden">{tab.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
 
         {/* RENDER ACTIVE TAB WITH REAL-TIME FIRESTORE DATA */}
         <div className="animate-fadeIn">
           {activeTab === "entry" && (
-            <BookingEntry 
-              onAddBooking={handleAddBooking} 
+            <BookingEntry
+              onAddBooking={handleAddBooking}
               onNavigateTab={setActiveTab}
               bookings={bookings}
               onUpdateBookingStatus={handleUpdateBookingStatus}
@@ -776,7 +764,7 @@ export default function App() {
           )}
 
           {activeTab === "schedule" && (
-            <DailySchedule 
+            <DailySchedule
               bookings={bookings}
               onUpdateBookingStatus={handleUpdateBookingStatus}
               onUpdateBooking={handleUpdateBooking}
@@ -786,7 +774,7 @@ export default function App() {
           )}
 
           {activeTab === "timeline" && (
-            <LogTimeline 
+            <LogTimeline
               emailLogs={emailLogs}
               bookings={bookings}
               onSendEmailLog={handleSendEmailLog}
@@ -798,7 +786,7 @@ export default function App() {
           )}
 
           {activeTab === "revenue" && (
-            <RevenueAnalytics 
+            <RevenueAnalytics
               bookings={bookings}
               onSendEmailLog={handleSendEmailLog}
               userEmail={supervisorEmail}
@@ -807,7 +795,7 @@ export default function App() {
           )}
 
           {activeTab === "notes" && (
-            <StudioNotes 
+            <StudioNotes
               notes={notes}
               onAddNote={handleAddNote}
               onDeleteNote={handleDeleteNote}
@@ -815,33 +803,31 @@ export default function App() {
             />
           )}
         </div>
-
       </main>
 
-      <footer className="max-w-7xl mx-auto px-4 pt-6 pb-2 flex items-center justify-center gap-4 text-[11px] font-mono text-gray-500 relative z-10">
+      <footer className="max-w-7xl mx-auto px-4 pt-8 pb-2 flex items-center justify-center gap-4 text-xs text-slate-500 relative z-10">
         <a
           href="/privacy.html"
           onClick={(e) => {
             e.preventDefault();
             navigateLegal("privacy");
           }}
-          className="hover:text-purple-300 underline transition-colors"
+          className="hover:text-teal-700 underline underline-offset-2 transition-colors"
         >
           Privacy Policy
         </a>
-        <span>&bull;</span>
+        <span className="text-slate-300">&bull;</span>
         <a
           href="/terms.html"
           onClick={(e) => {
             e.preventDefault();
             navigateLegal("terms");
           }}
-          className="hover:text-purple-300 underline transition-colors"
+          className="hover:text-teal-700 underline underline-offset-2 transition-colors"
         >
           Terms of Service
         </a>
       </footer>
-
     </div>
   );
 }

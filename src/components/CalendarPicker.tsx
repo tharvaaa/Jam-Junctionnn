@@ -106,32 +106,32 @@ export default function CalendarPicker({ value, onChange }: CalendarPickerProps)
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="w-full px-3 py-2 rounded-xl text-xs text-white border input-interactive bg-black/50 hover:border-purple-500/60 focus:outline-none focus:border-purple-400 flex items-center justify-between gap-2 cursor-pointer transition-all"
+        className="w-full px-3.5 py-2.5 rounded-xl text-sm text-slate-900 input-interactive flex items-center justify-between gap-2 cursor-pointer transition-colors"
       >
-        <span className="flex items-center gap-2 font-mono truncate">
-          <CalendarIcon className="h-3.5 w-3.5 text-purple-400 shrink-0" />
-          <span className="font-bold truncate">{formattedDisplay}</span>
+        <span className="flex items-center gap-2 font-mono text-xs sm:text-[13px] truncate">
+          <CalendarIcon className="h-4 w-4 text-teal-600 shrink-0" />
+          <span className="font-semibold truncate">{formattedDisplay}</span>
         </span>
-        <span className="text-[10px] font-mono text-purple-300 bg-purple-500/15 border border-purple-500/30 px-1.5 py-0.5 rounded shrink-0">
+        <span className="text-[11px] font-semibold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-md shrink-0">
           {isOpen ? "Close" : "Pick"}
         </span>
       </button>
 
-      {/* Compact Small Box Calendar Popover */}
+      {/* Light Calendar Popover */}
       {isOpen && (
-        <div className="absolute left-0 right-0 sm:right-auto mt-2 z-50 sm:w-80 bg-[#14141E]/95 backdrop-blur-2xl border border-purple-500/40 rounded-2xl p-3.5 sm:p-4 shadow-2xl shadow-black/90 animate-fadeIn">
+        <div className="absolute left-0 right-0 sm:right-auto mt-2 z-50 sm:w-80 bg-white border border-slate-200 rounded-2xl p-4 shadow-xl shadow-slate-900/10 animate-fadeIn">
           {/* Header Month & Year Navigation */}
-          <div className="flex items-center justify-between mb-3 pb-2 border-b border-white/10">
+          <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-slate-200">
             <button
               type="button"
               onClick={handlePrevMonth}
-              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-gray-300 hover:text-white transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
               title="Previous Month"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
 
-            <span className="text-xs font-bold uppercase tracking-wider text-white font-mono">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-900">
               {MONTHS[viewMonth]} {viewYear}
             </span>
 
@@ -139,7 +139,7 @@ export default function CalendarPicker({ value, onChange }: CalendarPickerProps)
               <button
                 type="button"
                 onClick={handleNextMonth}
-                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-gray-300 hover:text-white transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
                 title="Next Month"
               >
                 <ChevronRight className="h-4 w-4" />
@@ -147,7 +147,7 @@ export default function CalendarPicker({ value, onChange }: CalendarPickerProps)
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-gray-400 hover:text-white transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                 title="Close calendar"
               >
                 <X className="h-3.5 w-3.5" />
@@ -156,17 +156,17 @@ export default function CalendarPicker({ value, onChange }: CalendarPickerProps)
           </div>
 
           {/* Quick Day Shortcuts */}
-          <div className="flex items-center gap-1.5 mb-3">
+          <div className="flex items-center gap-2 mb-3">
             <button
               type="button"
               onClick={() => {
                 onChange(todayISO);
                 setIsOpen(false);
               }}
-              className={`flex-1 py-1 rounded-lg text-[11px] font-mono font-bold border cursor-pointer transition-all ${
+              className={`flex-1 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
                 value === todayISO
-                  ? "bg-purple-600 border-purple-500 text-white"
-                  : "bg-white/5 border-white/10 text-gray-300 hover:text-white"
+                  ? "bg-teal-600 border-teal-600 text-white"
+                  : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
               }`}
             >
               Today
@@ -177,10 +177,10 @@ export default function CalendarPicker({ value, onChange }: CalendarPickerProps)
                 onChange(tomorrowISO);
                 setIsOpen(false);
               }}
-              className={`flex-1 py-1 rounded-lg text-[11px] font-mono font-bold border cursor-pointer transition-all ${
+              className={`flex-1 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
                 value === tomorrowISO
-                  ? "bg-purple-600 border-purple-500 text-white"
-                  : "bg-white/5 border-white/10 text-gray-300 hover:text-white"
+                  ? "bg-teal-600 border-teal-600 text-white"
+                  : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
               }`}
             >
               Tomorrow
@@ -190,7 +190,7 @@ export default function CalendarPicker({ value, onChange }: CalendarPickerProps)
           {/* Weekday Labels */}
           <div className="grid grid-cols-7 gap-1 mb-1.5 text-center">
             {WEEKDAYS.map((wd) => (
-              <span key={wd} className="text-[10px] font-mono font-bold text-gray-500 uppercase py-1">
+              <span key={wd} className="text-[11px] font-semibold text-slate-400 uppercase py-1">
                 {wd}
               </span>
             ))}
@@ -213,12 +213,12 @@ export default function CalendarPicker({ value, onChange }: CalendarPickerProps)
                   key={iso}
                   type="button"
                   onClick={() => handleSelectDay(day)}
-                  className={`h-8 w-full rounded-lg text-xs font-mono font-bold transition-all cursor-pointer flex items-center justify-center ${
+                  className={`h-8 w-full rounded-lg text-xs font-mono font-semibold transition-colors cursor-pointer flex items-center justify-center ${
                     isSelected
-                      ? "bg-purple-600 text-white shadow-md shadow-purple-600/40 ring-1 ring-purple-400"
+                      ? "bg-teal-600 text-white shadow-xs"
                       : isToday
-                      ? "bg-purple-500/20 text-purple-300 border border-purple-500/40 hover:bg-purple-500/30"
-                      : "text-gray-300 hover:bg-white/10 hover:text-white"
+                      ? "bg-teal-50 text-teal-800 border border-teal-300 hover:bg-teal-100"
+                      : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
                   }`}
                 >
                   {day}

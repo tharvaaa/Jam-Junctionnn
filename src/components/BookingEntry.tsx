@@ -5,11 +5,22 @@
 
 import { useState, FormEvent } from "react";
 import { Booking, BookingStatus, BookingType } from "../types";
-import { 
-  Plus, Music, Calendar, IndianRupee, 
-  Check, Mic2, FileAudio, Clock, Phone, Radio, Play, Mail, X
+import {
+  Plus,
+  Music,
+  Calendar,
+  IndianRupee,
+  Check,
+  Mic2,
+  FileAudio,
+  Phone,
+  Radio,
+  Play,
+  Mail,
+  X
 } from "lucide-react";
 import CalendarPicker from "./CalendarPicker";
+import TimeSlotPicker, { formatTime12 } from "./TimeSlotPicker";
 import LiveCountdown from "./LiveCountdown";
 import { ALLOWED_ADMIN_EMAILS } from "../firebase";
 
@@ -25,34 +36,6 @@ interface BookingEntryProps {
   onUpdateBookingStatus?: (id: string, newStatus: BookingStatus, updates?: Partial<Booking>) => void;
   onUpdateBooking?: (id: string, updates: Partial<Booking>) => void;
   hasWorkspaceToken?: boolean;
-}
-
-const HOURS_12 = ["12", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"];
-const MINUTES_LIST = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"];
-
-function to12Hour(time24: string): { hour12: string; minute: string; period: "AM" | "PM" } {
-  const [hStr, mStr] = time24.split(":");
-  const h24 = parseInt(hStr || "0", 10);
-  const minute = MINUTES_LIST.includes(mStr) ? mStr : String(parseInt(mStr || "0", 10)).padStart(2, "0");
-  const period: "AM" | "PM" = h24 >= 12 ? "PM" : "AM";
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return { hour12: String(h12), minute, period };
-}
-
-function to24Hour(hour12: string, minute: string, period: "AM" | "PM"): string {
-  const h = parseInt(hour12, 10) || 12;
-  let h24 = h;
-  if (period === "AM") {
-    h24 = h === 12 ? 0 : h;
-  } else {
-    h24 = h === 12 ? 12 : h + 12;
-  }
-  return `${String(h24).padStart(2, "0")}:${minute}`;
-}
-
-function formatTime12(time24: string): string {
-  const { hour12, minute, period } = to12Hour(time24);
-  return `${hour12}:${minute} ${period}`;
 }
 
 function timeToMinutes(timeStr: string): number {
@@ -86,8 +69,8 @@ function getTodayISO(): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-export default function BookingEntry({ 
-  onAddBooking, 
+export default function BookingEntry({
+  onAddBooking,
   onNavigateTab,
   bookings = [],
   onUpdateBookingStatus,
@@ -128,7 +111,6 @@ export default function BookingEntry({
 
   const finalRate = hourlyRate;
   const totalAmount = Math.round(finalRate * hours);
-  const durationPresets = [0.5, 1, 1.5, 2, 2.5, 3, 4, 5];
 
   const handleStartTimeChange = (newStart: string) => {
     setStartTime(newStart);
@@ -221,8 +203,8 @@ export default function BookingEntry({
   const statusPriority: Record<BookingStatus, number> = {
     "Live Now": 0,
     "Up Next": 1,
-    "Completed": 2,
-    "Cancelled": 3
+    Completed: 2,
+    Cancelled: 3
   };
 
   const todaysBookings = [...bookings]
@@ -233,118 +215,116 @@ export default function BookingEntry({
       return (a.timeSlot || "").localeCompare(b.timeSlot || "");
     });
 
-  const start12 = to12Hour(startTime);
-  const end12 = to12Hour(endTime);
-
   return (
-    <div className="max-w-7xl mx-auto relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 items-start">
-      
+    <div className="w-full relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
       {/* CONFIRMATION MODAL FOR BOOKING + GMAIL & GOOGLE CALENDAR DISPATCH */}
       {pendingBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#14141E] border border-purple-500/40 rounded-2xl p-5 sm:p-6 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Check className="h-4 w-4 text-purple-400" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 max-w-md w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <span className="h-7 w-7 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center">
+                  <Check className="h-4 w-4 text-teal-600" />
+                </span>
                 <span>Confirm Booking &amp; Send Alerts</span>
               </h3>
               <button
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => setPendingBooking(null)}
-                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white cursor-pointer"
+                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-900 cursor-pointer transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {/* Booking Summary */}
-            <div className="p-3.5 rounded-xl bg-black/50 border border-white/10 space-y-1.5 text-xs font-mono">
-              <div className="flex justify-between">
-                <span className="text-gray-400">Band / Client:</span>
-                <span className="text-white font-bold">{pendingBooking.clientName}</span>
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Band / Client</span>
+                <span className="text-slate-900 font-bold text-right">{pendingBooking.clientName}</span>
               </div>
               {pendingBooking.phoneNumber && (
-                <div className="flex justify-between">
-                  <span className="text-gray-400">Phone:</span>
-                  <span className="text-emerald-300 font-bold">{pendingBooking.phoneNumber}</span>
+                <div className="flex justify-between gap-2">
+                  <span className="text-slate-500">Phone</span>
+                  <span className="text-emerald-700 font-mono font-semibold">{pendingBooking.phoneNumber}</span>
                 </div>
               )}
-              <div className="flex justify-between">
-                <span className="text-gray-400">Date &amp; Time:</span>
-                <span className="text-purple-300 font-bold">
-                  {pendingBooking.date} • {pendingBooking.timeSlot}
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Date &amp; Time</span>
+                <span className="text-teal-700 font-mono font-semibold text-right">
+                  {pendingBooking.date} &bull; {pendingBooking.timeSlot}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-gray-400">Session:</span>
-                <span className="text-white">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Session</span>
+                <span className="text-slate-800 font-medium text-right">
                   {pendingBooking.type} ({pendingBooking.hours}h @ ₹{pendingBooking.finalRate}/hr)
                 </span>
               </div>
-              <div className="flex justify-between pt-1.5 border-t border-white/10">
-                <span className="text-gray-300 font-bold">Total Bill:</span>
-                <span className="text-emerald-300 font-black text-sm">
+              <div className="flex justify-between items-baseline pt-2 border-t border-slate-200">
+                <span className="text-slate-700 font-bold">Total Bill</span>
+                <span className="text-teal-700 font-mono font-extrabold text-base tabular-nums">
                   ₹{pendingBooking.totalAmount.toLocaleString()}
                 </span>
               </div>
             </div>
 
             {/* Workspace Actions Selection */}
-            <div className="space-y-2 text-xs">
-              <p className="text-[11px] font-mono uppercase tracking-wider text-gray-400">
+            <div className="space-y-2.5 text-xs">
+              <p className="text-[11px] font-medium text-slate-500 leading-relaxed">
                 Notify authorized studio accounts ({ALLOWED_ADMIN_EMAILS.join(", ")}):
               </p>
 
-              <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/[0.03] border border-white/10 cursor-pointer hover:border-purple-500/40">
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50/70 border border-slate-200 cursor-pointer hover:border-teal-300 hover:bg-teal-50/30 transition-colors">
                 <input
                   type="checkbox"
                   checked={sendGmail}
                   onChange={(e) => setSendGmail(e.target.checked)}
-                  className="mt-0.5 rounded bg-black/60 border-white/20 text-purple-600 cursor-pointer"
+                  className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer accent-teal-600"
                 />
                 <div className="flex-1">
-                  <span className="font-bold text-white flex items-center gap-1.5">
-                    <Mail className="h-3.5 w-3.5 text-purple-400" />
+                  <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+                    <Mail className="h-3.5 w-3.5 text-teal-600" />
                     Send booking email via Gmail
                   </span>
-                  <span className="text-[11px] text-gray-400 block mt-0.5">
-                    Emails booking receipt to both authorized Gmail addresses.
+                  <span className="text-[11px] text-slate-500 block mt-0.5">
+                    Emails booking receipt to all authorized studio email addresses.
                   </span>
                 </div>
               </label>
 
-              <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-white/[0.03] border border-white/10 cursor-pointer hover:border-purple-500/40">
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50/70 border border-slate-200 cursor-pointer hover:border-teal-300 hover:bg-teal-50/30 transition-colors">
                 <input
                   type="checkbox"
                   checked={addCalendar}
                   onChange={(e) => setAddCalendar(e.target.checked)}
-                  className="mt-0.5 rounded bg-black/60 border-white/20 text-purple-600 cursor-pointer"
+                  className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer accent-teal-600"
                 />
                 <div className="flex-1">
-                  <span className="font-bold text-white flex items-center gap-1.5">
-                    <Calendar className="h-3.5 w-3.5 text-emerald-400" />
+                  <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5 text-indigo-600" />
                     Add event to Google Calendar
                   </span>
-                  <span className="text-[11px] text-gray-400 block mt-0.5">
-                    Creates a calendar event for {pendingBooking.timeSlot} and invites both Gmail accounts.
+                  <span className="text-[11px] text-slate-500 block mt-0.5">
+                    Creates a calendar event for {pendingBooking.timeSlot} and invites all authorized accounts.
                   </span>
                 </div>
               </label>
 
               {!hasWorkspaceToken && (sendGmail || addCalendar) && (
-                <p className="text-[11px] font-mono text-amber-300/90 bg-amber-950/30 border border-amber-500/30 rounded-lg px-2.5 py-1.5">
+                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-relaxed">
                   Gmail/Calendar not connected yet — confirming will prompt Google permission, or uncheck above to save booking only.
                 </p>
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-white/10">
+            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200">
               <button
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => setPendingBooking(null)}
-                className="px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 hover:text-white text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold cursor-pointer transition-colors"
               >
                 Cancel
               </button>
@@ -352,7 +332,7 @@ export default function BookingEntry({
                 type="button"
                 disabled={isSubmitting}
                 onClick={handleConfirmAndDispatch}
-                className="px-4 py-2 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-indigo-600 hover:opacity-95 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-60 transition-colors shadow-sm"
               >
                 {isSubmitting ? (
                   <>
@@ -371,35 +351,36 @@ export default function BookingEntry({
         </div>
       )}
 
-      {/* LEFT COLUMN: COMPACT BOOKING DETAILS FORM */}
-      <div className="lg:col-span-7 glass-panel rounded-2xl p-3.5 sm:p-5 relative overflow-visible transition-all duration-300">
-        
-        {/* Compact Header */}
-        <div className="flex items-center justify-between pb-3 mb-3.5 border-b border-white/5">
+      {/* LEFT COLUMN: BOOKING DETAILS FORM */}
+      <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 shadow-sm relative overflow-visible">
+        {/* Header */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 mb-4 border-b border-slate-200">
           <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 bg-gradient-to-br from-purple-500/20 to-indigo-500/20 rounded-xl flex items-center justify-center border border-purple-500/30">
-              <Plus className="h-4 w-4 text-purple-400" />
+            <div className="h-9 w-9 bg-teal-50 rounded-xl flex items-center justify-center border border-teal-200 shrink-0">
+              <Plus className="h-4 w-4 text-teal-600" />
             </div>
-            <h2 className="text-base sm:text-lg font-bold tracking-tight text-white">
-              <span>Booking Details</span>
-            </h2>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900">
+                Booking Details
+              </h2>
+              <p className="text-xs text-slate-500">Log a studio session &amp; sync calendar alerts</p>
+            </div>
           </div>
 
           {submitSuccess && lastLoggedBooking && (
-            <span className="text-[11px] font-mono text-emerald-300 bg-emerald-950/50 border border-emerald-500/40 px-2.5 py-1 rounded-lg flex items-center gap-1.5 animate-fadeIn">
-              <Check className="h-3 w-3 text-emerald-400" />
+            <span className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg flex items-center gap-1.5 animate-fadeIn">
+              <Check className="h-3.5 w-3.5 text-emerald-600" />
               <span>Confirmed: {lastLoggedBooking.name}</span>
             </span>
           )}
         </div>
 
-        <form onSubmit={handlePrepareBooking} className="space-y-3.5">
-          
+        <form onSubmit={handlePrepareBooking} className="space-y-4">
           {/* ROW 1: BAND NAME + PHONE NUMBER */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block text-[10px] font-bold text-gray-300 uppercase tracking-wider mb-1 font-mono">
-                Client / Band Name *
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Client / Band Name <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
@@ -407,193 +388,99 @@ export default function BookingEntry({
                 placeholder="Band or Artist name"
                 value={clientName}
                 onChange={(e) => setClientName(e.target.value)}
-                className="w-full px-3 py-2.5 sm:py-2 rounded-xl text-sm sm:text-xs text-white border input-interactive placeholder-gray-600 focus:outline-none"
+                className="w-full px-3.5 py-2.5 rounded-xl text-sm input-interactive focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-gray-300 uppercase tracking-wider mb-1 font-mono flex items-center gap-1">
-                <Phone className="h-3 w-3 text-purple-400" />
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                <Phone className="h-3.5 w-3.5 text-teal-600" />
                 <span>Phone Number</span>
               </label>
               <div className="relative">
-                <Phone className="absolute left-3 top-3 sm:top-2.5 h-3.5 w-3.5 text-purple-400 pointer-events-none" />
+                <Phone className="absolute left-3 top-3 h-4 w-4 text-slate-400 pointer-events-none" />
                 <input
                   type="tel"
                   placeholder="+91 98765 43210"
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
-                  className="w-full pl-8 pr-3 py-2.5 sm:py-2 rounded-xl text-sm sm:text-xs text-white border input-interactive placeholder-gray-600 focus:outline-none font-mono"
+                  className="w-full pl-9 pr-3.5 py-2.5 rounded-xl text-sm input-interactive focus:outline-none font-mono"
                 />
               </div>
             </div>
           </div>
 
           {/* ROW 2: CALENDAR DATE PICKER + SESSION MODE */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block text-[10px] font-bold text-gray-300 uppercase tracking-wider mb-1 font-mono">
-                Date *
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Session Date <span className="text-rose-500">*</span>
               </label>
               <CalendarPicker value={date} onChange={setDate} />
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-gray-300 uppercase tracking-wider mb-1 font-mono">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Session Mode
               </label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(["Jam", "Karaoke", "Recording"] as BookingType[]).map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => handleSessionTypeSelect(type)}
-                    className={`py-2 px-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer flex items-center justify-center gap-1 border ${
-                      sessionType === type
-                        ? type === "Jam"
-                          ? "bg-purple-600/30 border-purple-500 text-white"
-                          : type === "Karaoke"
-                          ? "bg-pink-600/30 border-pink-500 text-white"
-                          : "bg-teal-600/30 border-teal-500 text-white"
-                        : "bg-black/30 border-white/10 text-gray-400 hover:text-white"
-                    }`}
-                  >
-                    {type === "Jam" && <Music className="h-3 w-3 text-purple-400 shrink-0" />}
-                    {type === "Karaoke" && <Mic2 className="h-3 w-3 text-pink-400 shrink-0" />}
-                    {type === "Recording" && <FileAudio className="h-3 w-3 text-teal-400 shrink-0" />}
-                    <span>{type}</span>
-                  </button>
-                ))}
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                {(["Jam", "Karaoke", "Recording"] as BookingType[]).map((type) => {
+                  const isActive = sessionType === type;
+                  return (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => handleSessionTypeSelect(type)}
+                      className={`py-2 px-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1 min-w-0 ${
+                        isActive
+                          ? type === "Jam"
+                            ? "bg-white text-teal-700 shadow-sm ring-1 ring-teal-200"
+                            : type === "Karaoke"
+                            ? "bg-white text-amber-700 shadow-sm ring-1 ring-amber-200"
+                            : "bg-white text-indigo-700 shadow-sm ring-1 ring-indigo-200"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {type === "Jam" && (
+                        <Music className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-teal-600" : "text-slate-400"}`} />
+                      )}
+                      {type === "Karaoke" && (
+                        <Mic2 className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-amber-600" : "text-slate-400"}`} />
+                      )}
+                      {type === "Recording" && (
+                        <FileAudio className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-indigo-600" : "text-slate-400"}`} />
+                      )}
+                      <span className="truncate">{type}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
 
-          {/* ROW 3: NORMAL 12-HOUR START / END TIME & DURATION */}
-          <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[10px] font-bold text-white uppercase tracking-wider font-mono flex items-center gap-1.5">
-                <Clock className="h-3 w-3 text-purple-400" />
-                <span>Time Slot &amp; Duration</span>
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {/* Start Time */}
-              <div className="flex items-center gap-1.5 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 font-mono">
-                <span className="text-[10px] uppercase text-gray-400 shrink-0 mr-0.5">Start</span>
-                <select
-                  aria-label="Start Hour"
-                  value={start12.hour12}
-                  onChange={(e) =>
-                    handleStartTimeChange(to24Hour(e.target.value, start12.minute, start12.period))
-                  }
-                  className="flex-1 min-w-0 bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-white focus:outline-none cursor-pointer"
-                >
-                  {HOURS_12.map((h) => (
-                    <option key={`sh-${h}`} value={h}>{h}</option>
-                  ))}
-                </select>
-                <span className="text-gray-400 font-bold text-xs">:</span>
-                <select
-                  aria-label="Start Minute"
-                  value={start12.minute}
-                  onChange={(e) =>
-                    handleStartTimeChange(to24Hour(start12.hour12, e.target.value, start12.period))
-                  }
-                  className="flex-1 min-w-0 bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-white focus:outline-none cursor-pointer"
-                >
-                  {MINUTES_LIST.map((m) => (
-                    <option key={`sm-${m}`} value={m}>{m}</option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Start AM or PM"
-                  value={start12.period}
-                  onChange={(e) =>
-                    handleStartTimeChange(
-                      to24Hour(start12.hour12, start12.minute, e.target.value as "AM" | "PM")
-                    )
-                  }
-                  className="bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-purple-300 focus:outline-none cursor-pointer shrink-0"
-                >
-                  <option value="AM">AM</option>
-                  <option value="PM">PM</option>
-                </select>
-              </div>
-
-              {/* End Time */}
-              <div className="flex items-center gap-1.5 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 font-mono">
-                <span className="text-[10px] uppercase text-gray-400 shrink-0 mr-0.5">End</span>
-                <select
-                  aria-label="End Hour"
-                  value={end12.hour12}
-                  onChange={(e) =>
-                    handleEndTimeChange(to24Hour(e.target.value, end12.minute, end12.period))
-                  }
-                  className="flex-1 min-w-0 bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-white focus:outline-none cursor-pointer"
-                >
-                  {HOURS_12.map((h) => (
-                    <option key={`eh-${h}`} value={h}>{h}</option>
-                  ))}
-                </select>
-                <span className="text-gray-400 font-bold text-xs">:</span>
-                <select
-                  aria-label="End Minute"
-                  value={end12.minute}
-                  onChange={(e) =>
-                    handleEndTimeChange(to24Hour(end12.hour12, e.target.value, end12.period))
-                  }
-                  className="flex-1 min-w-0 bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-white focus:outline-none cursor-pointer"
-                >
-                  {MINUTES_LIST.map((m) => (
-                    <option key={`em-${m}`} value={m}>{m}</option>
-                  ))}
-                </select>
-                <select
-                  aria-label="End AM or PM"
-                  value={end12.period}
-                  onChange={(e) =>
-                    handleEndTimeChange(
-                      to24Hour(end12.hour12, end12.minute, e.target.value as "AM" | "PM")
-                    )
-                  }
-                  className="bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-purple-300 focus:outline-none cursor-pointer shrink-0"
-                >
-                  <option value="AM">AM</option>
-                  <option value="PM">PM</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1">
-              {durationPresets.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => applyDurationToEndTime(preset)}
-                  className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-all cursor-pointer border ${
-                    hours === preset
-                      ? "bg-purple-600 border-purple-500 text-white"
-                      : "bg-black/30 border-white/5 text-gray-400 hover:text-white"
-                  }`}
-                >
-                  {preset}h
-                </button>
-              ))}
-              <span className="ml-auto text-[10px] font-mono text-purple-300">
-                {formatTime12(startTime)} – {formatTime12(endTime)}
-              </span>
-            </div>
+          {/* ROW 3: TIME SLOT & DURATION POPUP PICKER */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Time Slot &amp; Duration <span className="text-rose-500">*</span>
+            </label>
+            <TimeSlotPicker
+              startTime={startTime}
+              endTime={endTime}
+              hours={hours}
+              onStartTimeChange={handleStartTimeChange}
+              onEndTimeChange={handleEndTimeChange}
+              onApplyDuration={applyDurationToEndTime}
+            />
           </div>
 
           {/* ROW 4: HOURLY RATE + PRESETS */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3 justify-between">
             <div className="sm:w-44 shrink-0">
-              <label className="block text-[10px] font-bold text-gray-300 uppercase tracking-wider mb-1 font-mono">
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Hourly Rate (₹/hr)
               </label>
               <div className="relative">
-                <IndianRupee className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-purple-400 pointer-events-none" />
+                <IndianRupee className="absolute left-3 top-2.5 h-4 w-4 text-teal-600 pointer-events-none" />
                 <input
                   type="number"
                   min={0}
@@ -603,23 +490,25 @@ export default function BookingEntry({
                     const val = parseInt(e.target.value);
                     setHourlyRate(isNaN(val) ? 0 : Math.max(0, val));
                   }}
-                  className="w-full pl-8 pr-10 py-1.5 rounded-xl text-xs text-white font-mono font-bold border input-interactive bg-black/50 focus:outline-none"
+                  className="w-full pl-8 pr-11 py-2 rounded-xl text-sm font-mono font-bold input-interactive focus:outline-none tabular-nums"
                   placeholder="Price"
                 />
-                <span className="absolute right-2.5 top-2 text-[10px] font-mono text-gray-400 pointer-events-none">₹/hr</span>
+                <span className="absolute right-3 top-2.5 text-[11px] font-mono text-slate-500 pointer-events-none">
+                  ₹/hr
+                </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-1 flex-wrap sm:pt-4">
+            <div className="flex items-center gap-1.5 flex-wrap">
               {[300, 350, 400, 500, 600, 800].map((amt) => (
                 <button
                   key={amt}
                   type="button"
                   onClick={() => setHourlyRate(amt)}
-                  className={`px-2 py-1 rounded text-[10px] font-mono font-bold border cursor-pointer transition-all ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold border cursor-pointer transition-colors ${
                     hourlyRate === amt
-                      ? "bg-purple-600 border-purple-500 text-white"
-                      : "bg-white/5 border-white/10 text-gray-400 hover:text-white"
+                      ? "bg-teal-600 border-teal-600 text-white shadow-xs"
+                      : "bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300"
                   }`}
                 >
                   ₹{amt}
@@ -628,13 +517,13 @@ export default function BookingEntry({
             </div>
           </div>
 
-          {/* ROW 5: TOTAL BILL & COMPACT CONFIRM BOOKING BUTTON */}
-          <div className="p-3.5 rounded-xl bg-gradient-to-r from-purple-950/30 via-indigo-950/20 to-black/40 border border-purple-500/30 flex items-center justify-between gap-3">
+          {/* ROW 5: TOTAL BILL & CONFIRM BOOKING BUTTON */}
+          <div className="p-4 rounded-xl bg-teal-50/70 border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="text-left">
-              <span className="text-[10px] uppercase tracking-wider text-gray-400 font-mono block">
+              <span className="text-xs font-medium text-slate-600 block">
                 Total ({hours}h @ ₹{finalRate}/hr)
               </span>
-              <span className="text-xl sm:text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-purple-300 via-pink-300 to-indigo-300 font-mono">
+              <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-mono tabular-nums tracking-tight">
                 ₹{totalAmount.toLocaleString()}
               </span>
             </div>
@@ -642,63 +531,66 @@ export default function BookingEntry({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="cursor-pointer bg-gradient-to-r from-purple-600 via-pink-600 to-indigo-600 hover:opacity-95 text-white text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-lg shadow-lg shadow-purple-600/25 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] inline-flex items-center justify-center gap-1.5 shrink-0"
+              className="w-full sm:w-auto cursor-pointer bg-teal-600 hover:bg-teal-700 active:bg-teal-800 text-white text-sm font-semibold px-5 py-2.5 rounded-xl shadow-sm transition-colors inline-flex items-center justify-center gap-2 shrink-0"
             >
-              <Check className="h-3.5 w-3.5" />
+              <Check className="h-4 w-4" />
               <span>Confirm Booking</span>
             </button>
           </div>
-
         </form>
       </div>
 
-      {/* RIGHT COLUMN: ONGOING SESSION TIMER + TODAY'S SCHEDULE (VISIBLE WITHOUT SCROLLING) */}
+      {/* RIGHT COLUMN: ONGOING SESSION TIMER + TODAY'S SCHEDULE */}
       <div className="lg:col-span-5 space-y-4">
-        
         {/* 1. ONGOING LIVE SESSION TIMER */}
-        <div className="glass-panel rounded-2xl p-4 border border-rose-500/30 space-y-2.5">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="relative flex h-2.5 w-2.5">
-                {ongoingBookings.length > 0 && (
+              {ongoingBookings.length > 0 ? (
+                <span className="relative flex h-2.5 w-2.5">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                )}
-                <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${ongoingBookings.length > 0 ? "bg-rose-500" : "bg-gray-500"}`}></span>
-              </span>
-              <h3 className="text-xs font-black uppercase tracking-wider text-white font-mono flex items-center gap-1.5">
-                <Radio className={`h-3.5 w-3.5 ${ongoingBookings.length > 0 ? "text-rose-400 animate-pulse" : "text-gray-400"}`} />
-                <span>Session Timer ({ongoingBookings.length})</span>
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
+                </span>
+              ) : (
+                <Radio className="h-4 w-4 text-slate-400" />
+              )}
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                <span>Session Timer</span>
+                <span className="text-slate-500 font-mono">({ongoingBookings.length})</span>
               </h3>
             </div>
           </div>
 
           {ongoingBookings.length === 0 ? (
-            <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-[11px] font-mono text-gray-400">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500 leading-relaxed">
               No live session running right now. Start a session below to view the countdown timer.
             </div>
           ) : (
-            <div className="space-y-2.5 max-h-64 overflow-y-auto pr-0.5">
+            <div className="space-y-2.5 max-h-72 overflow-y-auto pr-0.5">
               {ongoingBookings.map((b) => (
-                <div key={`live-timer-${b.id}`} className="rounded-xl p-3 border border-rose-500/40 bg-rose-950/20 space-y-2">
+                <div
+                  key={`live-timer-${b.id}`}
+                  className="rounded-xl p-3.5 border border-rose-200 bg-rose-50/50 space-y-2.5"
+                >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-[9px] font-mono font-bold bg-rose-500/20 text-rose-300 px-1.5 py-0.5 rounded border border-rose-500/30 uppercase shrink-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[10px] font-semibold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-md border border-rose-200 uppercase shrink-0">
                         {b.type}
                       </span>
-                      <h4 className="text-sm font-black text-white uppercase truncate">
+                      <h4 className="text-sm font-bold text-slate-900 truncate">
                         {b.clientName}
                       </h4>
                     </div>
                     {b.phoneNumber ? (
                       <a
                         href={`tel:${b.phoneNumber}`}
-                        className="text-[11px] font-mono font-bold text-emerald-300 hover:text-emerald-200 inline-flex items-center gap-1 bg-black/50 px-2 py-0.5 rounded-lg border border-emerald-500/40 shrink-0"
+                        className="text-xs font-mono font-semibold text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1 bg-white px-2 py-0.5 rounded-lg border border-emerald-200 shrink-0"
                       >
-                        <Phone className="h-3 w-3 text-emerald-400" />
+                        <Phone className="h-3 w-3 text-emerald-600" />
                         <span>{b.phoneNumber}</span>
                       </a>
                     ) : (
-                      <span className="text-[10px] font-mono text-gray-500">No phone</span>
+                      <span className="text-[11px] text-slate-400">No phone</span>
                     )}
                   </div>
 
@@ -714,9 +606,9 @@ export default function BookingEntry({
                       <button
                         type="button"
                         onClick={() => onUpdateBookingStatus(b.id, "Completed")}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold font-mono uppercase cursor-pointer flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer flex items-center gap-1 transition-colors"
                       >
-                        <Check className="h-3 w-3" />
+                        <Check className="h-3.5 w-3.5" />
                         <span>Complete</span>
                       </button>
                     </div>
@@ -728,17 +620,18 @@ export default function BookingEntry({
         </div>
 
         {/* 2. TODAY'S SCHEDULE */}
-        <div className="glass-panel rounded-2xl p-4 border border-white/10 space-y-2.5">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-black uppercase tracking-wider text-white font-mono flex items-center gap-1.5">
-              <Calendar className="h-3.5 w-3.5 text-purple-400" />
-              <span>Today&apos;s Schedule ({todaysBookings.length})</span>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+              <Calendar className="h-4 w-4 text-teal-600" />
+              <span>Today&apos;s Schedule</span>
+              <span className="text-slate-500 font-mono">({todaysBookings.length})</span>
             </h3>
             {onNavigateTab && (
               <button
                 type="button"
                 onClick={() => onNavigateTab("schedule")}
-                className="text-[10px] font-mono font-bold text-purple-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 px-2 py-0.5 rounded cursor-pointer"
+                className="text-xs font-semibold text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2.5 py-1 rounded-lg cursor-pointer transition-colors"
               >
                 Full Schedule →
               </button>
@@ -746,45 +639,49 @@ export default function BookingEntry({
           </div>
 
           {todaysBookings.length === 0 ? (
-            <div className="p-3 rounded-xl bg-black/40 border border-white/5 text-[11px] font-mono text-gray-400">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
               No sessions scheduled for today ({todayISO}).
             </div>
           ) : (
-            <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
               {todaysBookings.map((b) => {
                 const statusBadge =
                   b.status === "Live Now"
-                    ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                    ? "bg-rose-50 text-rose-700 border-rose-200"
                     : b.status === "Up Next"
-                    ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                    ? "bg-amber-50 text-amber-800 border-amber-200"
                     : b.status === "Completed"
-                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                    : "bg-gray-500/20 text-gray-400 border-gray-500/30";
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-slate-100 text-slate-500 border-slate-200";
 
                 return (
                   <div
                     key={`today-${b.id}`}
-                    className="p-2.5 rounded-xl bg-black/40 border border-white/5 hover:border-purple-500/30 transition-all flex items-center justify-between gap-2"
+                    className="p-3 rounded-xl bg-slate-50/70 border border-slate-200 hover:border-teal-300 transition-colors flex items-center justify-between gap-2.5"
                   >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs font-black text-white uppercase truncate">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-slate-900 truncate">
                           {b.clientName}
                         </span>
-                        <span className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border uppercase ${statusBadge}`}>
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${statusBadge}`}
+                        >
                           {b.status}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] font-mono text-gray-400 flex-wrap">
-                        <span className="text-purple-300 font-bold">{b.timeSlot}</span>
-                        <span>•</span>
-                        <span>{b.type} ({b.hours}h)</span>
-                        <span>•</span>
-                        <span className="text-emerald-300 font-bold">₹{b.totalAmount}</span>
+                      <div className="flex items-center gap-1.5 text-xs text-slate-600 flex-wrap font-mono tabular-nums">
+                        <span className="text-teal-700 font-semibold">{b.timeSlot}</span>
+                        <span className="text-slate-300">&bull;</span>
+                        <span className="font-sans">
+                          {b.type} ({b.hours}h)
+                        </span>
+                        <span className="text-slate-300">&bull;</span>
+                        <span className="text-slate-900 font-semibold">₹{b.totalAmount}</span>
                         {b.phoneNumber && (
                           <>
-                            <span>•</span>
-                            <a href={`tel:${b.phoneNumber}`} className="text-emerald-300 hover:underline">
+                            <span className="text-slate-300">&bull;</span>
+                            <a href={`tel:${b.phoneNumber}`} className="text-emerald-700 hover:underline">
                               {b.phoneNumber}
                             </a>
                           </>
@@ -796,10 +693,10 @@ export default function BookingEntry({
                       <button
                         type="button"
                         onClick={() => onUpdateBookingStatus(b.id, "Live Now")}
-                        className="px-2 py-1 rounded-lg bg-purple-600/25 hover:bg-purple-600 border border-purple-500/40 text-purple-200 hover:text-white text-[10px] font-bold font-mono uppercase cursor-pointer shrink-0 flex items-center gap-1 transition-all"
+                        className="px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-600 border border-teal-200 text-teal-700 hover:text-white text-xs font-semibold cursor-pointer shrink-0 flex items-center gap-1 transition-colors"
                         title="Start live session"
                       >
-                        <Play className="h-2.5 w-2.5" />
+                        <Play className="h-3 w-3" />
                         <span>Live</span>
                       </button>
                     )}
@@ -809,9 +706,7 @@ export default function BookingEntry({
             </div>
           )}
         </div>
-
       </div>
-
     </div>
   );
 }

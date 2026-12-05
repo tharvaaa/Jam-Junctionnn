@@ -167,7 +167,7 @@ export async function sendBookingViaGmail(
     `Hourly Rate: ₹${booking.finalRate}/hr`,
     `Total Amount: ₹${booking.totalAmount.toLocaleString()}`,
     ``,
-    `Synced to both studio Gmail accounts (${ALLOWED_ADMIN_EMAILS.join(" & ")}) and Google Calendar.`
+    `Synced to all authorized studio accounts (${ALLOWED_ADMIN_EMAILS.join(", ")}) and Google Calendar.`
   ];
 
   await sendCustomEmailViaGmail({
