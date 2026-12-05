@@ -14,37 +14,82 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAuthorizedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'narkhedeatharva2106@gmail.com',
+          'vinod.narkhede@gmail.com'
+        ];
+    }
+
     function isValidBooking(data) {
-      return data.keys().hasAll(['clientName', 'date', 'timeSlot', 'type', 'finalRate', 'hours', 'totalAmount', 'status', 'createdAt']) &&
-        data.clientName is string && data.clientName.size() > 0 && data.clientName.size() <= 150 &&
-        (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30)) &&
-        (!('startedAt' in data) || (data.startedAt is string && data.startedAt.size() <= 50)) &&
-        data.date is string && data.date.size() > 0 && data.date.size() <= 30 &&
-        data.timeSlot is string && data.timeSlot.size() > 0 && data.timeSlot.size() <= 60 &&
-        data.type in ['Jam', 'Karaoke', 'Recording'] &&
-        data.finalRate is number && data.finalRate >= 0 &&
-        data.hours is number && data.hours > 0 &&
-        data.totalAmount is number && data.totalAmount >= 0 &&
-        data.status in ['Up Next', 'Live Now', 'Completed', 'Cancelled'] &&
-        data.createdAt is string && data.createdAt.size() <= 50;
+      return data.keys().hasAll([
+          'id', 'clientName', 'date', 'timeSlot', 'type',
+          'defaultRate', 'finalRate', 'hours', 'totalAmount',
+          'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'clientName', 'phoneNumber', 'date', 'timeSlot', 'type',
+          'defaultRate', 'overrideRate', 'finalRate', 'hours', 'totalAmount',
+          'status', 'equipment', 'customRequests', 'reminderSent',
+          'createdAt', 'startedAt'
+        ])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.clientName is string && data.clientName.size() > 0 && data.clientName.size() <= 150
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30))
+        && (!('startedAt' in data) || (data.startedAt is string && data.startedAt.size() <= 50))
+        && (!('overrideRate' in data) || data.overrideRate == null || (data.overrideRate is number && data.overrideRate >= 0))
+        && (!('equipment' in data) || (data.equipment is list && data.equipment.size() <= 25))
+        && (!('customRequests' in data) || (data.customRequests is string && data.customRequests.size() <= 1000))
+        && (!('reminderSent' in data) || data.reminderSent is bool)
+        && data.date is string && data.date.size() > 0 && data.date.size() <= 30
+        && data.timeSlot is string && data.timeSlot.size() > 0 && data.timeSlot.size() <= 60
+        && data.type in ['Jam', 'Karaoke', 'Recording']
+        && data.defaultRate is number && data.defaultRate >= 0
+        && data.finalRate is number && data.finalRate >= 0
+        && data.hours is number && data.hours > 0 && data.hours <= 24
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.status in ['Up Next', 'Live Now', 'Completed', 'Cancelled']
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 50;
     }
 
     function isValidStudioNote(data) {
-      return data.keys().hasAll(['title', 'content', 'category', 'updatedAt']) &&
-        data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
-        data.content is string && data.content.size() <= 5000 &&
-        data.category in ['maintenance', 'modification', 'general', 'urgent'] &&
-        data.updatedAt is string && data.updatedAt.size() <= 50;
+      return data.keys().hasAll(['id', 'title', 'content', 'category', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'content', 'category', 'updatedAt'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+        && data.content is string && data.content.size() <= 5000
+        && data.category in ['maintenance', 'modification', 'general', 'urgent']
+        && data.updatedAt is string && data.updatedAt.size() > 0 && data.updatedAt.size() <= 50;
     }
 
     function isValidMail(data) {
-      return data.keys().hasAll(['to', 'subject', 'body', 'status', 'createdAt']) &&
-        data.to is string && data.to.size() > 0 && data.to.size() <= 200 &&
-        (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30)) &&
-        data.subject is string && data.subject.size() > 0 && data.subject.size() <= 300 &&
-        data.body is string && data.body.size() > 0 && data.body.size() <= 5000 &&
-        data.status in ['sent', 'pending', 'failed'] &&
-        data.createdAt is string && data.createdAt.size() <= 50;
+      return data.keys().hasAll(['to', 'subject', 'body', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'to', 'adminAlertTo', 'clientName', 'phoneNumber', 'subject',
+          'body', 'bookingId', 'hours', 'totalAmount', 'month',
+          'totalRevenue', 'totalSessions', 'totalHours', 'status', 'createdAt'
+        ])
+        && data.to is string && data.to.size() > 0 && data.to.size() <= 200
+        && (!('adminAlertTo' in data) || (data.adminAlertTo is string && data.adminAlertTo.size() <= 200))
+        && (!('clientName' in data) || (data.clientName is string && data.clientName.size() <= 150))
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30))
+        && (!('bookingId' in data) || (data.bookingId is string && data.bookingId.size() <= 128))
+        && (!('hours' in data) || (data.hours is number && data.hours >= 0))
+        && (!('totalAmount' in data) || (data.totalAmount is number && data.totalAmount >= 0))
+        && (!('month' in data) || (data.month is string && data.month.size() <= 20))
+        && (!('totalRevenue' in data) || (data.totalRevenue is number && data.totalRevenue >= 0))
+        && (!('totalSessions' in data) || (data.totalSessions is number && data.totalSessions >= 0))
+        && (!('totalHours' in data) || (data.totalHours is number && data.totalHours >= 0))
+        && data.subject is string && data.subject.size() > 0 && data.subject.size() <= 300
+        && data.body is string && data.body.size() > 0 && data.body.size() <= 25000
+        && data.status in ['sent', 'pending', 'failed']
+        && data.createdAt is string && data.createdAt.size() > 0 && data.createdAt.size() <= 50;
     }
 
     // Default deny catch-all
@@ -54,31 +99,54 @@ service cloud.firestore {
 
     // Connection testing doc
     match /test/{docId} {
-      allow read: if true;
+      allow read: if isSignedIn();
     }
 
-    // Bookings collection: open access without login portal
+    // Bookings collection: strictly restricted to the two authorized studio admins
     match /bookings/{bookingId} {
-      allow read: if true;
-      allow create: if isValidId(bookingId) && isValidBooking(incoming());
-      allow update: if isValidId(bookingId) && isValidBooking(incoming());
-      allow delete: if isValidId(bookingId);
+      allow get: if isAuthorizedAdmin() && isValidId(bookingId);
+      allow list: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().id == bookingId;
+      allow update: if isAuthorizedAdmin()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startedAt', 'hours', 'totalAmount']);
+      allow delete: if isAuthorizedAdmin() && isValidId(bookingId);
     }
 
-    // Studio notes collection: open access without login portal
+    // Studio notes collection: strictly restricted to the two authorized studio admins
     match /studio_notes/{noteId} {
-      allow read: if true;
-      allow create: if isValidId(noteId) && isValidStudioNote(incoming());
-      allow update: if isValidId(noteId) && isValidStudioNote(incoming());
-      allow delete: if isValidId(noteId);
+      allow get: if isAuthorizedAdmin() && isValidId(noteId);
+      allow list: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin()
+        && isValidId(noteId)
+        && isValidStudioNote(incoming())
+        && incoming().id == noteId;
+      allow update: if isAuthorizedAdmin()
+        && isValidId(noteId)
+        && isValidStudioNote(incoming())
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'updatedAt']);
+      allow delete: if isAuthorizedAdmin() && isValidId(noteId);
     }
 
-    // Mail / Email dispatch alerts collection: open access without login portal
+    // Mail / Email dispatch alerts collection: strictly restricted to the two authorized studio admins
     match /mail/{mailId} {
-      allow read: if true;
-      allow create: if isValidId(mailId) && isValidMail(incoming());
-      allow update: if isValidId(mailId) && isValidMail(incoming());
-      allow delete: if isValidId(mailId);
+      allow get: if isAuthorizedAdmin() && isValidId(mailId);
+      allow list: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin()
+        && isValidId(mailId)
+        && isValidMail(incoming());
+      allow update: if isAuthorizedAdmin()
+        && isValidId(mailId)
+        && isValidMail(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isAuthorizedAdmin() && isValidId(mailId);
     }
   }
 }

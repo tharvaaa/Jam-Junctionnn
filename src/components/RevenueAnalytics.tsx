@@ -8,7 +8,7 @@ import { Booking, BookingType, EmailLog } from "../types";
 import { 
   TrendingUp, Calendar, Mail, FileText, Check, Download, 
   Sparkles, Layers, ArrowUpRight, ShieldCheck, MailPlus, RefreshCw,
-  BarChart3, ChevronLeft, ChevronRight, DollarSign, Clock, CalendarDays,
+  BarChart3, ChevronLeft, ChevronRight, Clock, CalendarDays,
   Percent, ArrowDownRight, Share2, Copy, Send, X, ExternalLink
 } from "lucide-react";
 import { 

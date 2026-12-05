@@ -19,6 +19,7 @@ html, body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: #04040a;
+  overflow-x: hidden;
 }
 
 @keyframes hue-shift {

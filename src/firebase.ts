@@ -6,8 +6,8 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { 
   getAuth, 
-  signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
   signOut,
   onAuthStateChanged,
   User 
@@ -22,7 +22,9 @@ import {
   deleteDoc, 
   onSnapshot,
   addDoc,
-  getDocs 
+  getDocs,
+  query,
+  limit
 } from "firebase/firestore";
 import firebaseConfig from "../firebase-applet-config.json";
 
@@ -32,6 +34,19 @@ const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 // CRITICAL: Initialize Firestore with firestoreDatabaseId as specified in Firebase guidelines
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+// Authorized studio admin email allowlist
+export const ADMIN_EMAIL = "narkhedeatharva2106@gmail.com";
+export const ALLOWED_ADMIN_EMAILS = [
+  "narkhedeatharva2106@gmail.com",
+  "vinod.narkhede@gmail.com"
+] as const;
+
+export function isAllowedAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return ALLOWED_ADMIN_EMAILS.some((allowed) => allowed.toLowerCase() === normalized);
+}
 
 // Error Handling Specification as required by Firebase skill
 export enum OperationType {
@@ -85,59 +100,42 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 export async function testConnection(): Promise<boolean> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-    console.log("Firestore connection verified successfully.");
     return true;
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error("Please check your Firebase configuration: client is offline.");
       return false;
     }
-    // Normal non-offline error (e.g. document not found) still indicates server reachability
+    // Normal non-offline error (e.g. permission-denied or not-found) indicates server reachability
     return true;
   }
 }
 
-// Authentication Helpers
-export const ADMIN_EMAIL = "narkhedeatharva2106@gmail.com";
-export const ADMIN_REQUIRED_PASSWORD = "22031978";
+// Google Authentication Helper (Restricted to Allowlisted Studio Admins)
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({
+  prompt: "select_account"
+});
 
-export async function loginAdmin(email: string, password: string): Promise<User> {
-  // 1. Validate Admin Master Security Password
-  if (password !== ADMIN_REQUIRED_PASSWORD) {
-    throw new Error("Access Denied: Invalid admin security key. Unauthorized credentials.");
+export async function loginWithGoogle(): Promise<User> {
+  const cred = await signInWithPopup(auth, googleProvider);
+  const email = cred.user.email;
+
+  if (!isAllowedAdminEmail(email) || !cred.user.emailVerified) {
+    await signOut(auth);
+    throw new Error(
+      `Access Denied: "${email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+    );
   }
 
-  // 2. Perform Firebase Authentication
-  try {
-    const cred = await signInWithEmailAndPassword(auth, email, password);
-    return cred.user;
-  } catch (err: unknown) {
-    const firebaseError = err as { code?: string; message?: string };
-    // If account does not exist yet on this newly provisioned project, create it for the admin
-    if (
-      firebaseError.code === "auth/user-not-found" ||
-      firebaseError.code === "auth/invalid-credential"
-    ) {
-      try {
-        const newCred = await createUserWithEmailAndPassword(auth, email, password);
-        return newCred.user;
-      } catch (createErr: unknown) {
-        // If it was actually in use, retry sign-in
-        const createFirebaseError = createErr as { code?: string; message?: string };
-        if (createFirebaseError.code === "auth/email-already-in-use") {
-          const retryCred = await signInWithEmailAndPassword(auth, email, password);
-          return retryCred.user;
-        }
-        throw createErr;
-      }
-    }
-    throw err;
-  }
+  return cred.user;
 }
 
 export async function logoutAdmin(): Promise<void> {
   await signOut(auth);
 }
+
+export type { User };
 
 export { 
   onAuthStateChanged,
@@ -148,5 +146,7 @@ export {
   deleteDoc,
   onSnapshot,
   addDoc,
-  getDocs
+  getDocs,
+  query,
+  limit
 };

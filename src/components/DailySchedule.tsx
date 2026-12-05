@@ -325,7 +325,7 @@ export default function DailySchedule({
             <AlertCircle className="h-10 w-10 text-purple-400/60 mx-auto mb-3" />
             <p className="text-sm text-gray-300 font-bold">No sessions found for this filter</p>
             <p className="text-xs text-gray-500 mt-1 max-w-md mx-auto">
-              Click <strong className="text-purple-400 cursor-pointer" onClick={() => setSelectedDate("all")}>"All Sessions Timeline"</strong> above to see all locked sessions, or log a new booking from the Command Center tab.
+              Click <strong className="text-purple-400 cursor-pointer" onClick={() => setSelectedDate("all")}>"All Sessions Timeline"</strong> above to see all locked sessions, or log a new booking from the BOOKINGS tab.
             </p>
           </div>
         ) : (
@@ -338,7 +338,7 @@ export default function DailySchedule({
                 <div
                   key={booking.id}
                   id={`booking-card-${booking.id}`}
-                  className={`glass-panel rounded-2xl p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 border pointer-events-auto transition-all duration-300 hover:-translate-y-1 hover:border-purple-500/40 hover:shadow-xl hover:shadow-purple-500/15 ${
+                  className={`glass-panel rounded-2xl p-4 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 sm:gap-5 border pointer-events-auto transition-all duration-300 hover:-translate-y-1 hover:border-purple-500/40 hover:shadow-xl hover:shadow-purple-500/15 ${
                     isLive 
                       ? "border-rose-500/60 bg-rose-950/20 shadow-xl shadow-rose-500/15" 
                       : justLocked 

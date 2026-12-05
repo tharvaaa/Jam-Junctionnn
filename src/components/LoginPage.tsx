@@ -1,42 +1,43 @@
-import React, { useState } from "react";
-import { Lock, KeyRound, ShieldAlert, Eye, EyeOff, Music, ArrowRight, UserCheck } from "lucide-react";
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useState } from "react";
+import { Lock, ShieldAlert, Music, ShieldCheck } from "lucide-react";
 import InteractiveBackground from "./InteractiveBackground";
+import { loginWithGoogle, User } from "../firebase";
 
 interface LoginPageProps {
-  onLogin: () => void;
+  onLogin: (user: User) => void;
+  externalError?: string | null;
 }
 
-export const FIXED_USERNAME = "The Jam Junction";
-export const FIXED_PASSWORD = "Nokia@12345";
-
-export default function LoginPage({ onLogin }: LoginPageProps) {
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+export default function LoginPage({ onLogin, externalError }: LoginPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const displayedError = error || externalError;
+
+  const handleGoogleSignIn = async () => {
     setError(null);
     setIsLoading(true);
 
-    setTimeout(() => {
-      const cleanPassword = password.trim();
-
-      if (cleanPassword === FIXED_PASSWORD) {
-        if (rememberMe) {
-          localStorage.setItem("jam_junction_auth", "true");
-        } else {
-          sessionStorage.setItem("jam_junction_auth", "true");
-        }
-        setIsLoading(false);
-        onLogin();
+    try {
+      const user = await loginWithGoogle();
+      onLogin(user);
+    } catch (err: unknown) {
+      const firebaseErr = err as { code?: string; message?: string };
+      if (firebaseErr.code === "auth/popup-closed-by-user") {
+        setError("Sign-in window was closed before completing authentication.");
+      } else if (firebaseErr.code === "auth/cancelled-popup-request") {
+        setError("Previous sign-in request was cancelled. Please try again.");
       } else {
-        setIsLoading(false);
-        setError("Incorrect security password. Please re-enter.");
+        setError(firebaseErr.message || "Google authentication failed. Please try again.");
       }
-    }, 400);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -65,117 +66,76 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
             </h1>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-xs font-mono text-gray-300">
               <Lock className="h-3.5 w-3.5 text-purple-400" />
-              <span>Operator Authenticator</span>
+              <span>Authorized Studio Access</span>
             </div>
           </div>
 
-          {/* Login Card */}
+          {/* Google Login Card */}
           <div className="bg-[#14141B]/95 backdrop-blur-xl border border-white/10 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-black/80 relative overflow-hidden transition-all duration-300 hover:border-purple-500/30">
             {/* Top accent glow */}
             <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-purple-500 via-pink-500 to-indigo-500" />
 
             <div className="mb-6">
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-purple-400" />
-                Access Verification
+                <ShieldCheck className="h-5 w-5 text-purple-400" />
+                <span>Google Authentication</span>
               </h2>
-              <p className="text-xs text-gray-400 mt-1">
-                Enter your authorized credentials to manage bookings, track revenue, and dispatch live studio alerts.
+              <p className="text-xs text-gray-400 mt-1.5 leading-relaxed">
+                Sign in with an authorized studio Google account to manage bookings, live sessions, timelines, and revenue analytics.
               </p>
             </div>
 
             {/* Error Message */}
-            {error && (
+            {displayedError && (
               <div className="mb-5 p-3.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-200 text-xs flex items-start gap-2.5 animate-fadeIn">
                 <ShieldAlert className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
-                <div className="flex-1 leading-relaxed">{error}</div>
+                <div className="flex-1 leading-relaxed">{displayedError}</div>
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Username Input (Locked / Non-editable) */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5 font-mono flex items-center justify-between">
-                  <span>Username</span>
-                  <span className="text-[10px] text-gray-500 font-normal flex items-center gap-1">
-                    <Lock className="h-2.5 w-2.5" /> Locked
-                  </span>
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
-                    <UserCheck className="h-4 w-4" />
-                  </div>
-                  <input
-                    type="text"
-                    value={FIXED_USERNAME}
-                    readOnly
-                    tabIndex={-1}
-                    className="w-full pl-10 pr-4 py-3 bg-white/[0.04] border border-white/10 rounded-xl text-gray-200 text-sm outline-none font-mono cursor-not-allowed select-none"
-                  />
-                </div>
-              </div>
+            {/* Sign in with Google Button */}
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={isLoading}
+              className="w-full py-3.5 px-4 rounded-xl font-bold text-sm text-gray-900 bg-white hover:bg-gray-100 active:scale-[0.99] transition-all duration-200 shadow-lg shadow-white/10 flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {isLoading ? (
+                <>
+                  <div className="h-4 w-4 border-2 border-gray-400 border-t-gray-900 rounded-full animate-spin" />
+                  <span>Verifying Google Account...</span>
+                </>
+              ) : (
+                <>
+                  {/* Official Google G Icon */}
+                  <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                    />
+                  </svg>
+                  <span>Sign in with Google</span>
+                </>
+              )}
+            </button>
 
-              {/* Password Input */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5 font-mono">
-                  Password
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-500">
-                    <Lock className="h-4 w-4" />
-                  </div>
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    placeholder="Enter studio password"
-                    className="w-full pl-10 pr-11 py-3 bg-black/60 border border-white/10 focus:border-purple-500 rounded-xl text-white text-sm outline-none transition-colors duration-200 font-mono placeholder:text-gray-600 tracking-wide"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-gray-400 hover:text-white transition-colors cursor-pointer"
-                    title={showPassword ? "Hide password" : "Show password"}
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Remember checkbox */}
-              <div className="flex items-center justify-between text-xs pt-1">
-                <label className="flex items-center gap-2 cursor-pointer select-none text-gray-400 hover:text-gray-200">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="rounded bg-black/60 border-white/20 text-purple-600 focus:ring-0 focus:ring-offset-0 h-3.5 w-3.5 cursor-pointer"
-                  />
-                  <span className="text-[11px]">Remember on this device</span>
-                </label>
-              </div>
-
-              {/* Submit Button */}
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full mt-3 py-3.5 px-4 rounded-xl font-bold text-sm uppercase tracking-wider text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 active:scale-[0.99] transition-all duration-200 shadow-lg shadow-purple-600/30 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {isLoading ? (
-                  <>
-                    <div className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Verifying...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Unlock Studio Console</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
-              </button>
-            </form>
-
+            <div className="mt-5 pt-4 border-t border-white/5 text-center">
+              <p className="text-[11px] font-mono text-gray-500">
+                Restricted to verified studio owner accounts only.
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -183,7 +143,7 @@ export default function LoginPage({ onLogin }: LoginPageProps) {
       {/* Footer */}
       <footer className="relative z-10 px-6 py-4 text-center border-t border-white/5 bg-black/40 backdrop-blur-md">
         <p className="text-[11px] text-gray-500 font-mono">
-          JAM JUNCTION &copy; {new Date().getFullYear()} &bull; Professional Audio Recording & Jamming Console
+          JAM JUNCTION &copy; {new Date().getFullYear()} &bull; Studio Operations Console
         </p>
       </footer>
     </div>

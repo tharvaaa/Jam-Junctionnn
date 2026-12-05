@@ -8,7 +8,7 @@ import { EmailLog, Booking } from "../types";
 import { 
   Mail, Clock, CheckCircle2, Search, 
   Send, RefreshCw, AlertCircle, Copy, Check,
-  ChevronDown, ChevronUp, Music, Trash2, DollarSign,
+  ChevronDown, ChevronUp, Music, Trash2, IndianRupee,
   Phone, Radio, MessageSquare
 } from "lucide-react";
 import LiveCountdown from "./LiveCountdown";
@@ -160,7 +160,7 @@ export default function LogTimeline({
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold tracking-tight text-white">Log Timeline</h2>
+              <h2 className="text-xl font-bold tracking-tight text-white">Timeline</h2>
               <span className="text-[10px] bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 px-2 py-0.5 rounded-full font-mono font-bold uppercase">
                 Active
               </span>
@@ -172,7 +172,7 @@ export default function LogTimeline({
         </div>
 
         {/* Action buttons: Clear All & Dispatch Test */}
-        <div className="flex items-center gap-2.5 w-full md:w-auto">
+        <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto">
           {showClearConfirm ? (
             <div className="flex items-center gap-2 bg-red-950/40 border border-red-500/50 p-1.5 rounded-xl animate-fadeIn">
               <span className="text-[11px] text-red-200 font-bold px-1.5">Clear all logs?</span>
@@ -328,12 +328,12 @@ export default function LogTimeline({
           </div>
 
           {/* Type Filter Buttons */}
-          <div className="flex items-center gap-1.5 bg-black/40 p-1 rounded-xl border border-white/5 w-full md:w-auto">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 bg-black/40 p-1 rounded-xl border border-white/5 w-full md:w-auto">
             {["All", "Confirmation", "Reminder", "Report"].map((type) => (
               <button
                 key={type}
                 onClick={() => setTypeFilter(type)}
-                className={`flex-1 md:flex-none text-xs font-semibold px-3 py-1.5 rounded-lg transition-all duration-300 cursor-pointer ${
+                className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-all duration-300 cursor-pointer ${
                   typeFilter === type
                     ? "bg-purple-600 text-white shadow-md shadow-purple-600/30"
                     : "text-gray-400 hover:text-white"
@@ -358,7 +358,7 @@ export default function LogTimeline({
             <AlertCircle className="h-10 w-10 text-purple-400/60 mx-auto mb-3" />
             <p className="text-sm text-gray-300 font-bold">No logs to display</p>
             <p className="text-xs text-gray-500 mt-1 max-w-md mx-auto">
-              Whenever a session is locked in Command Center, it will appear here showing the band name, client mobile, amount paid, and timings.
+              Whenever a session is confirmed in BOOKINGS, it will appear here showing the band name, client mobile, amount paid, and timings.
             </p>
           </div>
         ) : (
@@ -434,7 +434,7 @@ export default function LogTimeline({
                   {/* HOW MUCH PAID */}
                   <div className="bg-black/40 rounded-xl p-3 border border-white/5 flex items-center gap-3">
                     <div className="h-8 w-8 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                      <DollarSign className="h-4 w-4 text-emerald-400" />
+                      <IndianRupee className="h-4 w-4 text-emerald-400" />
                     </div>
                     <div>
                       <span className="text-[10px] uppercase tracking-wider text-gray-400 font-mono block">Amount Paid</span>
