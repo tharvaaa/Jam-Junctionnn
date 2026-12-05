@@ -49,3 +49,28 @@ export interface EmailLog {
   hours?: number;
   totalAmount?: number;
 }
+
+export type AuditAction =
+  | "create"
+  | "update"
+  | "status"
+  | "delete"
+  | "import"
+  | "clear"
+  | "email";
+
+export type AuditEntity = "booking" | "timeline" | "note" | "report";
+
+export interface AuditLog {
+  id: string;
+  actorEmail: string;
+  actorName?: string;
+  action: AuditAction;
+  entity: AuditEntity;
+  entityId?: string;
+  targetName: string;
+  summary: string;
+  changes?: string[];
+  timestamp: string;
+}
+

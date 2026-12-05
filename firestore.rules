@@ -156,5 +156,18 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt;
       allow delete: if isAuthorizedAdmin() && isValidId(mailId);
     }
+
+    // Account activity audit log: append-only for authorized studio admins
+    match /audit_logs/{logId} {
+      allow get, list: if isAuthorizedAdmin();
+      allow create: if isAuthorizedAdmin()
+        && incoming().keys().hasAll(['actorEmail', 'action', 'entity', 'targetName', 'summary', 'createdAt'])
+        && incoming().actorEmail is string && incoming().actorEmail.size() > 0 && incoming().actorEmail.size() <= 200
+        && incoming().action in ['create', 'update', 'status', 'delete', 'import', 'clear', 'email']
+        && incoming().entity in ['booking', 'timeline', 'note', 'report']
+        && incoming().targetName is string && incoming().targetName.size() <= 200
+        && incoming().summary is string && incoming().summary.size() <= 1000;
+      allow update, delete: if false;
+    }
   }
 }

@@ -4,13 +4,14 @@
  */
 
 import { useState, useEffect, useRef } from "react";
-import { Booking, StudioNote, EmailLog, BookingStatus } from "./types";
+import { Booking, StudioNote, EmailLog, BookingStatus, AuditAction, AuditEntity, AuditLog } from "./types";
 import InteractiveBackground from "./components/InteractiveBackground";
 import BookingEntry, { BookingSyncOptions } from "./components/BookingEntry";
 import DailySchedule from "./components/DailySchedule";
 import RevenueAnalytics from "./components/RevenueAnalytics";
 import StudioNotes from "./components/StudioNotes";
 import LogTimeline from "./components/LogTimeline";
+import ActivityLog from "./components/ActivityLog";
 import LegalPage from "./components/LegalPage";
 import LoginPage from "./components/LoginPage";
 import ImportBookingsModal, {
@@ -64,7 +65,8 @@ import {
   LogOut,
   Disc3,
   Sun,
-  Moon
+  Moon,
+  ClipboardList
 } from "lucide-react";
 
 function getLegalPageFromLocation(): "privacy" | "terms" | null {
@@ -85,7 +87,7 @@ function getSystemPrefersDark(): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
-type AppTabId = "entry" | "schedule" | "timeline" | "revenue" | "notes";
+type AppTabId = "entry" | "schedule" | "timeline" | "revenue" | "notes" | "activity";
 
 export default function App() {
   const [legalPage, setLegalPage] = useState<"privacy" | "terms" | null>(() => getLegalPageFromLocation());
@@ -130,8 +132,9 @@ export default function App() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [notes, setNotes] = useState<StudioNote[]>([]);
   const [emailLogs, setEmailLogs] = useState<EmailLog[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
-  // Navigation tabs: Bookings, Live Schedule, Timeline, Revenue Analytics, Studio Scratchpad
+  // Navigation tabs: Bookings, Live Schedule, Timeline, Revenue Analytics, Studio Scratchpad, Activity Log
   const [activeTab, setActiveTab] = useState<AppTabId>("entry");
 
   // Firebase Auth & Google Workspace OAuth State
@@ -185,6 +188,41 @@ export default function App() {
     showToast(fallbackMsg, "info");
   };
 
+  // Append-only per-account Activity Log writer (non-blocking so primary actions never stall)
+  const recordAuditLog = (entry: {
+    action: AuditAction;
+    entity: AuditEntity;
+    entityId?: string;
+    targetName: string;
+    summary: string;
+    changes?: string[];
+  }) => {
+    const actorEmail = (currentUser?.email || googleSessionEmail || supervisorEmail || ADMIN_EMAIL)
+      .trim()
+      .slice(0, 200);
+    const actorName = (currentUser?.displayName || "").trim().slice(0, 120);
+    const cleanChanges = (entry.changes || [])
+      .filter((c) => typeof c === "string" && c.trim().length > 0)
+      .slice(0, 20)
+      .map((c) => c.trim().slice(0, 240));
+
+    const payload: Record<string, unknown> = {
+      actorEmail,
+      action: entry.action,
+      entity: entry.entity,
+      targetName: (entry.targetName || "Studio Item").trim().slice(0, 180),
+      summary: (entry.summary || "").trim().slice(0, 600),
+      createdAt: serverTimestamp()
+    };
+    if (actorName) payload.actorName = actorName;
+    if (entry.entityId) payload.entityId = entry.entityId.slice(0, 128);
+    if (cleanChanges.length > 0) payload.changes = cleanChanges;
+
+    addDoc(collection(db, "audit_logs"), payload).catch((err) => {
+      console.error("Audit log write skipped:", err);
+    });
+  };
+
   // 1. Firebase Auth & Google Workspace Listener + Popstate Handler
   useEffect(() => {
     preloadGoogleIdentityServices().catch(() => {});
@@ -205,6 +243,7 @@ export default function App() {
           setBookings([]);
           setNotes([]);
           setEmailLogs([]);
+          setAuditLogs([]);
           setAuthError(`Access Denied: "${deniedEmail}" is not authorized to access JAM JUNCTION.`);
         }
       } else {
@@ -247,6 +286,7 @@ export default function App() {
       setBookings([]);
       setNotes([]);
       setEmailLogs([]);
+      setAuditLogs([]);
       setAuthError(null);
       firestoreNoticeShownRef.current = false;
       bookingsLoadedRef.current = false;
@@ -387,6 +427,12 @@ export default function App() {
         }
 
         if (insertedCount > 0) {
+          recordAuditLog({
+            action: "import",
+            entity: "booking",
+            targetName: "Recovered File Sync",
+            summary: `Auto-restored ${insertedCount} booking${insertedCount !== 1 ? "s" : ""} from ${RECOVERED_BATCH_MARKER} into Cloud Firestore.`
+          });
           showToast(
             `✓ Restored ${insertedCount} booking${insertedCount !== 1 ? "s" : ""} from your uploaded file to Cloud Firestore.`,
             "success"
@@ -498,10 +544,57 @@ export default function App() {
       }
     );
 
+    const auditPath = "audit_logs";
+    const auditQuery = query(collection(db, auditPath), limit(500));
+    const validActions = new Set<AuditAction>([
+      "create",
+      "update",
+      "status",
+      "delete",
+      "import",
+      "clear",
+      "email"
+    ]);
+    const validEntities = new Set<AuditEntity>(["booking", "timeline", "note", "report"]);
+    const unsubscribeAudit = onSnapshot(
+      auditQuery,
+      (snapshot) => {
+        const loadedAudit: AuditLog[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as Record<string, unknown>;
+          const rawAction = typeof data.action === "string" ? (data.action as AuditAction) : "update";
+          const rawEntity = typeof data.entity === "string" ? (data.entity as AuditEntity) : "booking";
+          const changesList = Array.isArray(data.changes)
+            ? data.changes.filter((c): c is string => typeof c === "string" && c.trim().length > 0)
+            : undefined;
+
+          loadedAudit.push({
+            id: docSnap.id,
+            actorEmail: typeof data.actorEmail === "string" ? data.actorEmail : ADMIN_EMAIL,
+            actorName: typeof data.actorName === "string" ? data.actorName : undefined,
+            action: validActions.has(rawAction) ? rawAction : "update",
+            entity: validEntities.has(rawEntity) ? rawEntity : "booking",
+            entityId: typeof data.entityId === "string" ? data.entityId : undefined,
+            targetName: typeof data.targetName === "string" ? data.targetName : "Studio Record",
+            summary: typeof data.summary === "string" ? data.summary : "",
+            changes: changesList && changesList.length > 0 ? changesList : undefined,
+            timestamp: normalizeTimestamp(data.createdAt)
+          });
+        });
+
+        loadedAudit.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+        setAuditLogs(loadedAudit);
+      },
+      (error) => {
+        logFirestoreError(error, OperationType.LIST, auditPath);
+      }
+    );
+
     return () => {
       unsubscribeBookings();
       unsubscribeNotes();
       unsubscribeMail();
+      unsubscribeAudit();
     };
   }, [authReady, isAuthenticated, supervisorEmail]);
 
@@ -590,6 +683,21 @@ export default function App() {
       }
 
       await addDoc(collection(db, mailPath), emailPayload);
+
+      recordAuditLog({
+        action: "create",
+        entity: "booking",
+        entityId: docRef.id,
+        targetName: savedBooking.clientName,
+        summary: `Booked ${savedBooking.type} session on ${savedBooking.date} (${savedBooking.timeSlot}, ${savedBooking.hours}h) — ₹${savedBooking.totalAmount.toLocaleString()} (Advance ₹${safeAdvancePaid.toLocaleString()}).`,
+        changes: [
+          `Session: ${savedBooking.date} · ${savedBooking.timeSlot} (${savedBooking.hours}h)`,
+          `Final Amount: ₹${savedBooking.totalAmount.toLocaleString()} (@ ₹${savedBooking.finalRate}/hr)`,
+          ...(safeAdvancePaid > 0 ? [`Advance Paid: ₹${safeAdvancePaid.toLocaleString()}`] : []),
+          ...(gmailSent ? ["Gmail confirmation sent"] : []),
+          ...(calendarCreated ? ["Google Calendar event created"] : [])
+        ]
+      });
 
       if (gmailSent && calendarCreated) {
         showToast(`✓ Booking saved to Firestore, emailed via Gmail & added to Google Calendar!`, "success");
@@ -779,6 +887,21 @@ export default function App() {
       });
     }
 
+    const totalImportedValue = drafts.reduce((sum, item) => sum + Math.max(0, Math.round(item.totalAmount || 0)), 0);
+    recordAuditLog({
+      action: "import",
+      entity: "booking",
+      targetName: options.sourceLabel || "Bulk Recovery Import",
+      summary: `Imported ${savedBookings} booking${savedBookings !== 1 ? "s" : ""} (total ₹${totalImportedValue.toLocaleString()}) into Firestore${
+        calendarEventsCreated > 0 ? ` and added ${calendarEventsCreated} to Google Calendar` : ""
+      }.`,
+      changes: [
+        `Bookings Imported: ${savedBookings}`,
+        `Timeline Entries Logged: ${savedTimelineLogs}`,
+        ...(calendarEventsCreated > 0 ? [`Google Calendar Events Created: ${calendarEventsCreated}`] : [])
+      ]
+    });
+
     showToast(
       `✓ Imported ${savedBookings} booking${savedBookings !== 1 ? "s" : ""} to Cloud Firestore${
         calendarEventsCreated > 0 ? ` & added ${calendarEventsCreated} to Google Calendar` : ""
@@ -805,6 +928,34 @@ export default function App() {
       }
 
       await updateDoc(doc(db, bookingsPath, id), updateData);
+
+      const statusChanges: string[] = [];
+      if (existing && existing.status !== newStatus) {
+        statusChanges.push(`Status: ${existing.status} → ${newStatus}`);
+      } else if (!existing) {
+        statusChanges.push(`Status: ${newStatus}`);
+      }
+      if (typeof updates?.hours === "number" && existing && updates.hours !== existing.hours) {
+        statusChanges.push(`Duration: ${existing.hours}h → ${updates.hours}h`);
+      }
+      if (typeof updates?.totalAmount === "number" && existing && updates.totalAmount !== existing.totalAmount) {
+        statusChanges.push(
+          `Final Amount: ₹${existing.totalAmount.toLocaleString()} → ₹${updates.totalAmount.toLocaleString()}`
+        );
+      }
+
+      recordAuditLog({
+        action: "status",
+        entity: "booking",
+        entityId: id,
+        targetName: existing?.clientName || "Studio Session",
+        summary:
+          existing && existing.status !== newStatus
+            ? `Changed status from ${existing.status} to ${newStatus}${existing.date ? ` (${existing.date}, ${existing.timeSlot})` : ""}.`
+            : `Updated live session controls for ${existing?.clientName || "session"} (${newStatus}).`,
+        changes: statusChanges
+      });
+
       showToast(`Status updated: ${newStatus} for ${existing?.clientName || "session"}.`, "info");
     } catch (err) {
       reportFirestoreError(err, OperationType.UPDATE, bookingsPath, "Could not update booking status in Firestore.");
@@ -883,6 +1034,67 @@ export default function App() {
         }
       }
 
+      if (mergedBooking && existing) {
+        const diffChanges: string[] = [];
+        if (cleanUpdates.clientName !== undefined && mergedBooking.clientName !== existing.clientName) {
+          diffChanges.push(`Client: ${existing.clientName} → ${mergedBooking.clientName}`);
+        }
+        if (cleanUpdates.phoneNumber !== undefined && (mergedBooking.phoneNumber || "") !== (existing.phoneNumber || "")) {
+          diffChanges.push(`Phone: ${existing.phoneNumber || "None"} → ${mergedBooking.phoneNumber || "None"}`);
+        }
+        if (cleanUpdates.date !== undefined && mergedBooking.date !== existing.date) {
+          diffChanges.push(`Date: ${existing.date} → ${mergedBooking.date}`);
+        }
+        if (cleanUpdates.timeSlot !== undefined && mergedBooking.timeSlot !== existing.timeSlot) {
+          diffChanges.push(`Time Slot: ${existing.timeSlot} → ${mergedBooking.timeSlot}`);
+        }
+        if (cleanUpdates.type !== undefined && mergedBooking.type !== existing.type) {
+          diffChanges.push(`Session Type: ${existing.type} → ${mergedBooking.type}`);
+        }
+        if (cleanUpdates.hours !== undefined && mergedBooking.hours !== existing.hours) {
+          diffChanges.push(`Duration: ${existing.hours}h → ${mergedBooking.hours}h`);
+        }
+        if (cleanUpdates.finalRate !== undefined && mergedBooking.finalRate !== existing.finalRate) {
+          diffChanges.push(`Hourly Rate: ₹${existing.finalRate}/hr → ₹${mergedBooking.finalRate}/hr`);
+        }
+        if (cleanUpdates.totalAmount !== undefined && mergedBooking.totalAmount !== existing.totalAmount) {
+          diffChanges.push(
+            `Final Amount: ₹${existing.totalAmount.toLocaleString()} → ₹${mergedBooking.totalAmount.toLocaleString()}`
+          );
+        }
+        if (
+          cleanUpdates.advancePaid !== undefined &&
+          (mergedBooking.advancePaid || 0) !== (existing.advancePaid || 0)
+        ) {
+          diffChanges.push(
+            `Advance Paid: ₹${(existing.advancePaid || 0).toLocaleString()} → ₹${(mergedBooking.advancePaid || 0).toLocaleString()}`
+          );
+        }
+        if (cleanUpdates.status !== undefined && mergedBooking.status !== existing.status) {
+          diffChanges.push(`Status: ${existing.status} → ${mergedBooking.status}`);
+        }
+        if (
+          cleanUpdates.customRequests !== undefined &&
+          (mergedBooking.customRequests || "") !== (existing.customRequests || "")
+        ) {
+          diffChanges.push("Updated booking notes / requests");
+        }
+
+        if (diffChanges.length > 0) {
+          recordAuditLog({
+            action: "update",
+            entity: "booking",
+            entityId: id,
+            targetName: mergedBooking.clientName,
+            summary:
+              diffChanges.length === 1
+                ? `${diffChanges[0]} (${mergedBooking.date}, ${mergedBooking.timeSlot}).`
+                : `Updated ${diffChanges.length} booking details for ${mergedBooking.clientName} (${mergedBooking.date}, ${mergedBooking.timeSlot}).`,
+            changes: diffChanges
+          });
+        }
+      }
+
       showToast(
         `✓ Updated booking details for ${mergedBooking?.clientName || "session"}.`,
         "success"
@@ -895,7 +1107,17 @@ export default function App() {
   const handleDeleteBooking = async (id: string) => {
     const bookingsPath = "bookings";
     try {
+      const existing = bookings.find((b) => b.id === id);
       await deleteDoc(doc(db, bookingsPath, id));
+      recordAuditLog({
+        action: "delete",
+        entity: "booking",
+        entityId: id,
+        targetName: existing?.clientName || "Booking",
+        summary: existing
+          ? `Deleted ${existing.type} booking on ${existing.date} (${existing.timeSlot}) — ₹${existing.totalAmount.toLocaleString()}.`
+          : "Deleted booking from Live Schedule."
+      });
       showToast("Booking permanently removed from Firestore.", "info");
     } catch (err) {
       reportFirestoreError(err, OperationType.DELETE, bookingsPath, "Could not delete booking from Firestore.");
@@ -905,9 +1127,16 @@ export default function App() {
   const handleClearAllBookings = async () => {
     const bookingsPath = "bookings";
     try {
+      const totalCount = bookings.length;
       for (const b of bookings) {
         await deleteDoc(doc(db, bookingsPath, b.id));
       }
+      recordAuditLog({
+        action: "clear",
+        entity: "booking",
+        targetName: "All Scheduled Bookings",
+        summary: `Cleared ${totalCount} scheduled booking${totalCount !== 1 ? "s" : ""} from Cloud Firestore.`
+      });
       showToast("All scheduled sessions cleared from Firestore.", "info");
     } catch (err) {
       reportFirestoreError(err, OperationType.DELETE, bookingsPath, "Could not clear all bookings in Firestore.");
@@ -917,12 +1146,67 @@ export default function App() {
   const handleClearAllLogs = async () => {
     const mailPath = "mail";
     try {
+      const totalCount = emailLogs.length;
       for (const l of emailLogs) {
         await deleteDoc(doc(db, mailPath, l.id));
       }
+      recordAuditLog({
+        action: "clear",
+        entity: "timeline",
+        targetName: "All Timeline Logs",
+        summary: `Cleared ${totalCount} timeline log${totalCount !== 1 ? "s" : ""} from Cloud Firestore.`
+      });
       showToast("All timeline logs cleared from Firestore.", "info");
     } catch (err) {
       reportFirestoreError(err, OperationType.DELETE, mailPath, "Could not clear timeline logs in Firestore.");
+    }
+  };
+
+  const handleDeleteTimelineEntry = async (
+    logId: string,
+    linkedBookingId?: string,
+    clientLabel?: string
+  ) => {
+    try {
+      const existingLog = emailLogs.find((l) => l.id === logId);
+      const existingBooking = linkedBookingId ? bookings.find((b) => b.id === linkedBookingId) : undefined;
+
+      await deleteDoc(doc(db, "mail", logId));
+      if (linkedBookingId) {
+        await deleteDoc(doc(db, "bookings", linkedBookingId));
+        recordAuditLog({
+          action: "delete",
+          entity: "booking",
+          entityId: linkedBookingId,
+          targetName: clientLabel || existingBooking?.clientName || existingLog?.clientName || "Booking",
+          summary: existingBooking
+            ? `Deleted booking and timeline log for ${existingBooking.clientName} (${existingBooking.date}, ${existingBooking.timeSlot}, ₹${existingBooking.totalAmount.toLocaleString()}).`
+            : `Deleted booking and timeline log for ${clientLabel || "session"} from Timeline.`
+        });
+        showToast(
+          `Removed booking and timeline log for ${clientLabel || "session"} from Firestore.`,
+          "info"
+        );
+      } else {
+        recordAuditLog({
+          action: "delete",
+          entity: "timeline",
+          entityId: logId,
+          targetName: clientLabel || existingLog?.clientName || existingLog?.subject || "Timeline Entry",
+          summary: `Deleted timeline entry${existingLog?.subject ? `: ${existingLog.subject}` : ""}.`
+        });
+        showToast(
+          `Timeline entry${clientLabel ? ` for ${clientLabel}` : ""} removed from Firestore.`,
+          "info"
+        );
+      }
+    } catch (err) {
+      reportFirestoreError(
+        err,
+        OperationType.DELETE,
+        linkedBookingId ? "bookings" : "mail",
+        "Could not delete booking from Firestore."
+      );
     }
   };
 
@@ -935,7 +1219,14 @@ export default function App() {
         category: newNote.category,
         updatedAt: serverTimestamp()
       };
-      await addDoc(collection(db, notesPath), notePayload);
+      const docRef = await addDoc(collection(db, notesPath), notePayload);
+      recordAuditLog({
+        action: "create",
+        entity: "note",
+        entityId: docRef.id,
+        targetName: newNote.title,
+        summary: `Added ${newNote.category} memo to Studio Scratchpad.`
+      });
       showToast("✓ Scratchpad memo saved to Firestore.", "success");
     } catch (err) {
       reportFirestoreError(err, OperationType.CREATE, notesPath, "Could not save memo to Firestore.");
@@ -945,7 +1236,15 @@ export default function App() {
   const handleDeleteNote = async (id: string) => {
     const notesPath = "studio_notes";
     try {
+      const existing = notes.find((n) => n.id === id);
       await deleteDoc(doc(db, notesPath, id));
+      recordAuditLog({
+        action: "delete",
+        entity: "note",
+        entityId: id,
+        targetName: existing?.title || "Studio Memo",
+        summary: `Deleted ${existing?.category || "studio"} memo from Studio Scratchpad.`
+      });
       showToast("Memo removed from Firestore.", "info");
     } catch (err) {
       reportFirestoreError(err, OperationType.DELETE, notesPath, "Could not delete memo from Firestore.");
@@ -955,11 +1254,33 @@ export default function App() {
   const handleUpdateNote = async (updatedNote: StudioNote) => {
     const notesPath = "studio_notes";
     try {
+      const existing = notes.find((n) => n.id === updatedNote.id);
       await updateDoc(doc(db, notesPath, updatedNote.id), {
         title: updatedNote.title.slice(0, 200),
         content: updatedNote.content.slice(0, 5000),
         category: updatedNote.category,
         updatedAt: serverTimestamp()
+      });
+
+      const noteChanges: string[] = [];
+      if (existing) {
+        if (existing.title !== updatedNote.title) {
+          noteChanges.push(`Title: ${existing.title} → ${updatedNote.title}`);
+        }
+        if (existing.category !== updatedNote.category) {
+          noteChanges.push(`Category: ${existing.category} → ${updatedNote.category}`);
+        }
+        if (existing.content !== updatedNote.content) {
+          noteChanges.push("Updated memo content");
+        }
+      }
+      recordAuditLog({
+        action: "update",
+        entity: "note",
+        entityId: updatedNote.id,
+        targetName: updatedNote.title,
+        summary: `Edited ${updatedNote.category} memo in Studio Scratchpad.`,
+        changes: noteChanges
       });
       showToast("Memo updated in Firestore.", "info");
     } catch (err) {
@@ -983,7 +1304,14 @@ export default function App() {
       if (typeof log.hours === "number") payload.hours = log.hours;
       if (typeof log.totalAmount === "number") payload.totalAmount = log.totalAmount;
 
-      await addDoc(collection(db, mailPath), payload);
+      const docRef = await addDoc(collection(db, mailPath), payload);
+      recordAuditLog({
+        action: "email",
+        entity: log.type === "report" ? "report" : "timeline",
+        entityId: docRef.id,
+        targetName: log.clientName || log.subject,
+        summary: `Dispatched ${log.type} email (${log.status}) to ${log.recipient}: ${log.subject}.`
+      });
       showToast(`📬 Timeline entry logged for ${log.clientName || log.recipient}`, "success");
     } catch (err) {
       reportFirestoreError(err, OperationType.CREATE, mailPath, "Could not save timeline log to Firestore.");
@@ -1041,7 +1369,8 @@ export default function App() {
     { id: "schedule", label: "Live Schedule", shortLabel: "Schedule", icon: Calendar },
     { id: "timeline", label: "Timeline", shortLabel: "Timeline", icon: Mail },
     { id: "revenue", label: "Revenue Analytics", shortLabel: "Revenue", icon: IndianRupee },
-    { id: "notes", label: "Studio Scratchpad", shortLabel: "Notes", icon: BookOpen }
+    { id: "notes", label: "Studio Scratchpad", shortLabel: "Notes", icon: BookOpen },
+    { id: "activity", label: "Activity Log", shortLabel: "Activity", icon: ClipboardList }
   ];
 
   return (
@@ -1126,7 +1455,7 @@ export default function App() {
           aria-label="Studio workspace sections"
           className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-1.5 shadow-sm pointer-events-auto transition-colors duration-200"
         >
-          <div className="flex flex-wrap sm:grid sm:grid-cols-5 gap-1.5">
+          <div className="flex flex-wrap sm:grid sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
             {navTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -1196,6 +1525,7 @@ export default function App() {
               onSendEmailLog={handleSendEmailLog}
               supervisorEmail={supervisorEmail}
               onClearAllLogs={handleClearAllLogs}
+              onDeleteTimelineEntry={handleDeleteTimelineEntry}
               onUpdateBookingStatus={handleUpdateBookingStatus}
               onUpdateBooking={handleUpdateBooking}
               onWorkspaceTokenChange={setHasWorkspaceToken}
@@ -1219,6 +1549,13 @@ export default function App() {
               onAddNote={handleAddNote}
               onDeleteNote={handleDeleteNote}
               onUpdateNote={handleUpdateNote}
+            />
+          )}
+
+          {activeTab === "activity" && (
+            <ActivityLog
+              auditLogs={auditLogs}
+              currentUserEmail={supervisorEmail}
             />
           )}
         </div>

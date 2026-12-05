@@ -37,6 +37,11 @@ interface LogTimelineProps {
   onSendEmailLog: (log: EmailLog) => void;
   supervisorEmail: string;
   onClearAllLogs: () => void;
+  onDeleteTimelineEntry?: (
+    logId: string,
+    linkedBookingId?: string,
+    clientLabel?: string
+  ) => Promise<void> | void;
   onUpdateBookingStatus?: (id: string, newStatus: any, updates?: Partial<Booking>) => void;
   onUpdateBooking?: (id: string, updates: Partial<Booking>) => Promise<void> | void;
   onWorkspaceTokenChange?: (connected: boolean) => void;
@@ -49,6 +54,7 @@ export default function LogTimeline({
   onSendEmailLog,
   supervisorEmail,
   onClearAllLogs,
+  onDeleteTimelineEntry,
   onUpdateBookingStatus,
   onUpdateBooking,
   onWorkspaceTokenChange,
@@ -63,6 +69,8 @@ export default function LogTimeline({
   const [testSentMessage, setTestSentMessage] = useState<string | null>(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
+  const [confirmDeleteLogId, setConfirmDeleteLogId] = useState<string | null>(null);
+  const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
 
   const getLogClientName = (log: EmailLog): string | null => {
     if (log.clientName && log.clientName.trim()) return log.clientName.trim();
@@ -615,6 +623,49 @@ export default function LogTimeline({
                         <ChevronDown className="h-3.5 w-3.5" />
                       )}
                     </button>
+
+                    {onDeleteTimelineEntry &&
+                      (confirmDeleteLogId === log.id ? (
+                        <div className="flex items-center gap-1.5 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-2 py-1 rounded-lg animate-fadeIn">
+                          <span className="text-[11px] font-semibold text-rose-800 dark:text-rose-200 whitespace-nowrap">
+                            {linkedBooking ? "Delete booking?" : "Delete log?"}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={deletingLogId === log.id}
+                            onClick={async () => {
+                              setDeletingLogId(log.id);
+                              try {
+                                await onDeleteTimelineEntry(log.id, linkedBooking?.id, clientName);
+                              } finally {
+                                setDeletingLogId(null);
+                                setConfirmDeleteLogId(null);
+                              }
+                            }}
+                            className="px-2 py-0.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold cursor-pointer transition-colors disabled:opacity-50"
+                          >
+                            {deletingLogId === log.id ? "..." : "Yes"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingLogId === log.id}
+                            onClick={() => setConfirmDeleteLogId(null)}
+                            className="px-2 py-0.5 rounded-md bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold cursor-pointer transition-colors"
+                          >
+                            No
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteLogId(log.id)}
+                          className="p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-rose-300 dark:hover:border-rose-700 text-slate-500 dark:text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 hover:text-rose-700 dark:hover:text-rose-300 transition-colors cursor-pointer"
+                          title={linkedBooking ? "Delete booking & timeline log" : "Delete timeline log"}
+                          aria-label={`Delete ${clientName}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      ))}
                   </div>
                 </div>
 
