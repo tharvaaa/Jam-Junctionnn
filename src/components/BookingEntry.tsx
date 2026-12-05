@@ -7,7 +7,7 @@ import { useState, FormEvent } from "react";
 import { Booking, BookingStatus, BookingType } from "../types";
 import { 
   Plus, Music, Calendar, IndianRupee, 
-  Check, Mic2, FileAudio, Minus, Clock, Phone, Radio, Play, Mail, X
+  Check, Mic2, FileAudio, Clock, Phone, Radio, Play, Mail, X
 } from "lucide-react";
 import CalendarPicker from "./CalendarPicker";
 import LiveCountdown from "./LiveCountdown";
@@ -145,11 +145,6 @@ export default function BookingEntry({
     setHours(clamped);
     const startM = timeToMinutes(startTime);
     setEndTime(minutesToTime(startM + Math.round(clamped * 60)));
-  };
-
-  const handleStepDuration = (delta: number) => {
-    const next = Math.round((hours + delta) * 2) / 2;
-    applyDurationToEndTime(Math.max(0.5, Math.min(24, next)));
   };
 
   const handleSessionTypeSelect = (type: BookingType) => {
@@ -480,44 +475,6 @@ export default function BookingEntry({
                 <Clock className="h-3 w-3 text-purple-400" />
                 <span>Time Slot &amp; Duration</span>
               </span>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleStepDuration(-0.5)}
-                  disabled={hours <= 0.5}
-                  className="h-7 w-7 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-white flex items-center justify-center cursor-pointer disabled:opacity-30"
-                  title="Decrease 0.5h"
-                >
-                  <Minus className="h-3 w-3" />
-                </button>
-                <div className="relative">
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0.25"
-                    max="24"
-                    value={hours}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value);
-                      if (!isNaN(val) && val > 0) {
-                        applyDurationToEndTime(Math.min(24, val));
-                      }
-                    }}
-                    className="w-20 text-center py-1 px-1.5 bg-black/60 border border-purple-500/40 rounded-lg text-xs font-mono font-bold text-white focus:outline-none"
-                  />
-                  <span className="absolute right-1.5 top-1 text-[9px] font-mono text-gray-400 pointer-events-none">h</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleStepDuration(0.5)}
-                  disabled={hours >= 24}
-                  className="h-7 w-7 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-white flex items-center justify-center cursor-pointer disabled:opacity-30"
-                  title="Increase 0.5h"
-                >
-                  <Plus className="h-3 w-3" />
-                </button>
-              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
