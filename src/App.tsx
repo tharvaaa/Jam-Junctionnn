@@ -12,6 +12,7 @@ import RevenueAnalytics from "./components/RevenueAnalytics";
 import StudioNotes from "./components/StudioNotes";
 import LogTimeline from "./components/LogTimeline";
 import LoginPage from "./components/LoginPage";
+import LegalPage from "./components/LegalPage";
 import { dispatchBookingToAdmins } from "./services/googleWorkspace";
 import { 
   db,
@@ -43,7 +44,30 @@ import {
   Mail, LogOut, RefreshCw
 } from "lucide-react";
 
+function getLegalPageFromLocation(): "privacy" | "terms" | null {
+  if (typeof window === "undefined") return null;
+  const p = window.location.pathname.toLowerCase().replace(/\/+$/, "");
+  const h = window.location.hash.toLowerCase();
+  if (p === "/privacy" || p === "/privacy.html" || p === "/privacy-policy" || h === "#/privacy") {
+    return "privacy";
+  }
+  if (p === "/terms" || p === "/terms.html" || p === "/terms-of-service" || h === "#/terms") {
+    return "terms";
+  }
+  return null;
+}
+
 export default function App() {
+  const [legalPage, setLegalPage] = useState<"privacy" | "terms" | null>(() => getLegalPageFromLocation());
+
+  const navigateLegal = (target: "privacy" | "terms" | null) => {
+    setLegalPage(target);
+    if (typeof window !== "undefined") {
+      const nextUrl = target === "privacy" ? "/privacy" : target === "terms" ? "/terms" : "/";
+      window.history.pushState({}, "", nextUrl);
+    }
+  };
+
   // App persistent state from Cloud Firestore
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [notes, setNotes] = useState<StudioNote[]>([]);
@@ -97,7 +121,15 @@ export default function App() {
       setAuthReady(true);
     });
 
-    return () => unsubscribeAuth();
+    const handlePopState = () => {
+      setLegalPage(getLegalPageFromLocation());
+    };
+    window.addEventListener("popstate", handlePopState);
+
+    return () => {
+      unsubscribeAuth();
+      window.removeEventListener("popstate", handlePopState);
+    };
   }, []);
 
   const handleLogout = async () => {
@@ -460,6 +492,17 @@ export default function App() {
     showToast(`📬 Timeline entry logged for ${log.clientName || log.recipient}`, "success");
   };
 
+  // Public Privacy Policy & Terms of Service pages (accessible without signing in)
+  if (legalPage) {
+    return (
+      <LegalPage
+        type={legalPage}
+        onBack={() => navigateLegal(null)}
+        onSwitchType={(next) => navigateLegal(next)}
+      />
+    );
+  }
+
   // Loading state while verifying Firebase Auth session
   if (!authReady) {
     return (
@@ -475,6 +518,7 @@ export default function App() {
     return (
       <LoginPage
         externalError={authError}
+        onOpenLegal={(type) => navigateLegal(type)}
         onLogin={(user, accessToken) => {
           setCurrentUser(user);
           setHasWorkspaceToken(!!accessToken);
@@ -661,6 +705,30 @@ export default function App() {
         </div>
 
       </main>
+
+      <footer className="max-w-7xl mx-auto px-4 pt-6 pb-2 flex items-center justify-center gap-4 text-[11px] font-mono text-gray-500 relative z-10">
+        <a
+          href="/privacy.html"
+          onClick={(e) => {
+            e.preventDefault();
+            navigateLegal("privacy");
+          }}
+          className="hover:text-purple-300 underline transition-colors"
+        >
+          Privacy Policy
+        </a>
+        <span>&bull;</span>
+        <a
+          href="/terms.html"
+          onClick={(e) => {
+            e.preventDefault();
+            navigateLegal("terms");
+          }}
+          className="hover:text-purple-300 underline transition-colors"
+        >
+          Terms of Service
+        </a>
+      </footer>
 
     </div>
   );

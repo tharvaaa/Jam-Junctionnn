@@ -11,9 +11,10 @@ import { loginWithGoogle, preloadGoogleIdentityServices, User } from "../firebas
 interface LoginPageProps {
   onLogin: (user: User, accessToken: string | null) => void;
   externalError?: string | null;
+  onOpenLegal?: (type: "privacy" | "terms") => void;
 }
 
-export default function LoginPage({ onLogin, externalError }: LoginPageProps) {
+export default function LoginPage({ onLogin, externalError, onOpenLegal }: LoginPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -126,7 +127,34 @@ export default function LoginPage({ onLogin, externalError }: LoginPageProps) {
       </div>
 
       {/* Footer */}
-      <footer className="relative z-10 px-6 py-4 text-center border-t border-white/5 bg-black/40 backdrop-blur-md">
+      <footer className="relative z-10 px-6 py-4 text-center border-t border-white/5 bg-black/40 backdrop-blur-md space-y-1.5">
+        <div className="flex items-center justify-center gap-4 text-[11px] font-mono">
+          <a
+            href="/privacy.html"
+            onClick={(e) => {
+              if (onOpenLegal) {
+                e.preventDefault();
+                onOpenLegal("privacy");
+              }
+            }}
+            className="text-purple-300 hover:text-white underline transition-colors"
+          >
+            Privacy Policy
+          </a>
+          <span className="text-gray-600">&bull;</span>
+          <a
+            href="/terms.html"
+            onClick={(e) => {
+              if (onOpenLegal) {
+                e.preventDefault();
+                onOpenLegal("terms");
+              }
+            }}
+            className="text-purple-300 hover:text-white underline transition-colors"
+          >
+            Terms of Service
+          </a>
+        </div>
         <p className="text-[11px] text-gray-500 font-mono">
           JAM JUNCTION &copy; {new Date().getFullYear()} &bull; Studio Operations Console
         </p>
