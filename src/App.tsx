@@ -34,6 +34,7 @@ import {
   logoutAdmin,
   getCachedWorkspaceToken,
   refreshWorkspaceAccessToken,
+  preloadGoogleIdentityServices,
   User
 } from "./firebase";
 
@@ -73,6 +74,7 @@ export default function App() {
   // 1. Initial Connection Test & Google Auth Subscription
   useEffect(() => {
     testConnection();
+    preloadGoogleIdentityServices().catch(() => {});
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
       if (user) {

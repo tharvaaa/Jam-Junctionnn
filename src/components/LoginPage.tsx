@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Lock, ShieldAlert, Music, ShieldCheck } from "lucide-react";
 import InteractiveBackground from "./InteractiveBackground";
-import { loginWithGoogle, User } from "../firebase";
+import { loginWithGoogle, preloadGoogleIdentityServices, User } from "../firebase";
 
 interface LoginPageProps {
   onLogin: (user: User, accessToken: string | null) => void;
@@ -19,6 +19,10 @@ export default function LoginPage({ onLogin, externalError }: LoginPageProps) {
 
   const displayedError = error || externalError;
 
+  useEffect(() => {
+    preloadGoogleIdentityServices().catch(() => {});
+  }, []);
+
   const handleGoogleSignIn = async () => {
     setError(null);
     setIsLoading(true);
@@ -27,14 +31,8 @@ export default function LoginPage({ onLogin, externalError }: LoginPageProps) {
       const { user, accessToken } = await loginWithGoogle();
       onLogin(user, accessToken);
     } catch (err: unknown) {
-      const firebaseErr = err as { code?: string; message?: string };
-      if (firebaseErr.code === "auth/popup-closed-by-user") {
-        setError("Sign-in window was closed before completing authentication.");
-      } else if (firebaseErr.code === "auth/cancelled-popup-request") {
-        setError("Previous sign-in request was cancelled. Please try again.");
-      } else {
-        setError(firebaseErr.message || "Google authentication failed. Please try again.");
-      }
+      const errObj = err as { message?: string };
+      setError(errObj.message || "Google authentication failed. Please try again.");
     } finally {
       setIsLoading(false);
     }

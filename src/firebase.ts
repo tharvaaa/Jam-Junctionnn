@@ -7,7 +7,7 @@ import { initializeApp, getApps, getApp } from "firebase/app";
 import { 
   getAuth, 
   GoogleAuthProvider,
-  signInWithPopup,
+  signInWithCredential,
   signOut,
   onAuthStateChanged,
   User 
@@ -27,6 +27,35 @@ import {
   limit
 } from "firebase/firestore";
 import firebaseConfig from "../firebase-applet-config.json";
+
+interface GoogleTokenResponse {
+  access_token?: string;
+  error?: string;
+  error_description?: string;
+}
+
+interface GoogleTokenClientConfig {
+  client_id: string;
+  scope: string;
+  prompt?: string;
+  hint?: string;
+  callback: (response: GoogleTokenResponse) => void;
+  error_callback?: (error: { type?: string; message?: string }) => void;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        oauth2?: {
+          initTokenClient: (config: GoogleTokenClientConfig) => {
+            requestAccessToken: (overrideConfig?: { prompt?: string; hint?: string }) => void;
+          };
+        };
+      };
+    };
+  }
+}
 
 // Initialize Firebase App
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
@@ -50,6 +79,13 @@ export const WORKSPACE_SCOPES = [
   "https://www.googleapis.com/auth/gmail.send",
   "https://www.googleapis.com/auth/calendar.events"
 ] as const;
+
+const GOOGLE_LOGIN_SCOPES = [
+  "openid",
+  "email",
+  "profile",
+  ...WORKSPACE_SCOPES
+].join(" ");
 
 export function isAllowedAdminEmail(email?: string | null): boolean {
   if (!email) return false;
@@ -130,50 +166,153 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
-// Google Authentication Helper (Restricted to Allowlisted Studio Admins + Workspace Scopes)
-const googleProvider = new GoogleAuthProvider();
-WORKSPACE_SCOPES.forEach((scope) => googleProvider.addScope(scope));
-googleProvider.setCustomParameters({
-  prompt: "select_account"
-});
+// Load Google Identity Services directly (bypasses Firebase authDomain/popup handler)
+export function preloadGoogleIdentityServices(): Promise<void> {
+  if (typeof window === "undefined") {
+    return Promise.reject(new Error("Browser environment required."));
+  }
+  if (window.google?.accounts?.oauth2) {
+    return Promise.resolve();
+  }
+
+  return new Promise((resolve, reject) => {
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]'
+    );
+
+    const startedAt = Date.now();
+    const waitForGlobal = () => {
+      if (window.google?.accounts?.oauth2) {
+        resolve();
+        return;
+      }
+      if (Date.now() - startedAt > 8000) {
+        reject(new Error("Google Sign-In failed to load. Please refresh and try again."));
+        return;
+      }
+      setTimeout(waitForGlobal, 50);
+    };
+
+    if (existingScript) {
+      waitForGlobal();
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.onload = () => waitForGlobal();
+    script.onerror = () => reject(new Error("Unable to load Google Sign-In script."));
+    document.head.appendChild(script);
+  });
+}
+
+async function requestDirectGoogleToken(options?: {
+  prompt?: string;
+  hint?: string;
+}): Promise<string> {
+  if (!window.google?.accounts?.oauth2) {
+    await preloadGoogleIdentityServices();
+  }
+
+  const oauth2 = window.google?.accounts?.oauth2;
+  const clientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId;
+  if (!oauth2 || !clientId) {
+    throw new Error("Google OAuth client is not configured.");
+  }
+
+  return new Promise<string>((resolve, reject) => {
+    const client = oauth2.initTokenClient({
+      client_id: clientId,
+      scope: GOOGLE_LOGIN_SCOPES,
+      prompt: options?.prompt ?? "select_account",
+      hint: options?.hint,
+      callback: (response) => {
+        if (response.error) {
+          reject(new Error(response.error_description || response.error));
+          return;
+        }
+        if (!response.access_token) {
+          reject(new Error("Google Sign-In did not return an access token."));
+          return;
+        }
+        resolve(response.access_token);
+      },
+      error_callback: (err) => {
+        if (err?.type === "popup_closed") {
+          reject(new Error("Sign-in window was closed before completing authentication."));
+        } else if (err?.type === "popup_failed_to_open") {
+          reject(new Error("Google sign-in popup was blocked. Please allow popups and try again."));
+        } else {
+          reject(new Error(err?.message || "Google authentication failed. Please try again."));
+        }
+      }
+    });
+
+    client.requestAccessToken({
+      prompt: options?.prompt ?? "select_account",
+      ...(options?.hint ? { hint: options.hint } : {})
+    });
+  });
+}
+
+async function fetchGoogleUserInfo(accessToken: string): Promise<{
+  email?: string;
+  email_verified?: boolean;
+}> {
+  const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+    headers: { Authorization: `Bearer ${accessToken}` }
+  });
+  if (!res.ok) {
+    throw new Error("Could not verify your Google account email.");
+  }
+  return res.json();
+}
 
 export async function loginWithGoogle(): Promise<{ user: User; accessToken: string | null }> {
-  const cred = await signInWithPopup(auth, googleProvider);
-  const email = cred.user.email;
+  const accessToken = await requestDirectGoogleToken({ prompt: "select_account" });
+  const profile = await fetchGoogleUserInfo(accessToken);
 
-  if (!isAllowedAdminEmail(email) || !cred.user.emailVerified) {
+  if (!isAllowedAdminEmail(profile.email) || !profile.email_verified) {
     cachedWorkspaceToken = null;
-    await signOut(auth);
+    await signOut(auth).catch(() => {});
     throw new Error(
-      `Access Denied: "${email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+      `Access Denied: "${profile.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
     );
   }
 
-  const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
-  if (oauthCred?.accessToken) {
-    cachedWorkspaceToken = oauthCred.accessToken;
+  const credential = GoogleAuthProvider.credential(null, accessToken);
+  const cred = await signInWithCredential(auth, credential);
+
+  if (!isAllowedAdminEmail(cred.user.email) || !cred.user.emailVerified) {
+    cachedWorkspaceToken = null;
+    await signOut(auth).catch(() => {});
+    throw new Error(
+      `Access Denied: "${cred.user.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+    );
   }
 
+  cachedWorkspaceToken = accessToken;
   return { user: cred.user, accessToken: cachedWorkspaceToken };
 }
 
 export async function refreshWorkspaceAccessToken(): Promise<string> {
-  const cred = await signInWithPopup(auth, googleProvider);
-  const email = cred.user.email;
+  const currentEmail = auth.currentUser?.email || undefined;
+  const accessToken = await requestDirectGoogleToken({
+    prompt: "select_account",
+    hint: currentEmail
+  });
+  const profile = await fetchGoogleUserInfo(accessToken);
 
-  if (!isAllowedAdminEmail(email) || !cred.user.emailVerified) {
+  if (!isAllowedAdminEmail(profile.email) || !profile.email_verified) {
     cachedWorkspaceToken = null;
-    await signOut(auth);
     throw new Error(
-      `Access Denied: "${email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+      `Access Denied: "${profile.email || "Unknown account"}" is not authorized for JAM JUNCTION.`
     );
   }
 
-  const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
-  if (!oauthCred?.accessToken) {
-    throw new Error("Could not obtain Google Workspace access token. Please grant Gmail & Calendar permissions.");
-  }
-  cachedWorkspaceToken = oauthCred.accessToken;
+  cachedWorkspaceToken = accessToken;
   return cachedWorkspaceToken;
 }
 
