@@ -12,6 +12,7 @@ import RevenueAnalytics from "./components/RevenueAnalytics";
 import StudioNotes from "./components/StudioNotes";
 import LogTimeline from "./components/LogTimeline";
 import LegalPage from "./components/LegalPage";
+import LoginPage from "./components/LoginPage";
 import { dispatchBookingToAdmins } from "./services/googleWorkspace";
 import { 
   db,
@@ -31,6 +32,7 @@ import {
   ALLOWED_ADMIN_EMAILS,
   onAuthStateChanged,
   isAllowedAdminEmail,
+  loginWithGoogle,
   logoutAdmin,
   getCachedWorkspaceToken,
   refreshWorkspaceAccessToken,
@@ -40,7 +42,7 @@ import {
 
 import { 
   Calendar, Sliders, IndianRupee, BookOpen, 
-  Mail, RefreshCw
+  Mail, RefreshCw, LogOut, Loader2
 } from "lucide-react";
 
 function getLegalPageFromLocation(): "privacy" | "terms" | null {
@@ -100,9 +102,11 @@ export default function App() {
   // Navigation tabs: BOOKINGS, Live Schedule, Timeline, Revenue Analytics, Studio Scratchpad
   const [activeTab, setActiveTab] = useState<"entry" | "schedule" | "timeline" | "revenue" | "notes">("entry");
 
-  // Optional Firebase/Workspace Auth State (used strictly for Gmail, Calendar & Firestore sync)
+  // Required Firebase / Google Auth State (strictly restricted to authorized studio Gmail accounts)
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [hasWorkspaceToken, setHasWorkspaceToken] = useState<boolean>(() => !!getCachedWorkspaceToken());
 
   const supervisorEmail = currentUser?.email || ADMIN_EMAIL;
@@ -140,11 +144,14 @@ export default function App() {
       if (user) {
         if (isAllowedAdminEmail(user.email) && user.emailVerified) {
           setCurrentUser(user);
+          setAuthError(null);
           setHasWorkspaceToken(!!getCachedWorkspaceToken());
         } else {
+          const rejectedEmail = user.email || "Unknown account";
           await logoutAdmin().catch(() => {});
           setCurrentUser(null);
           setHasWorkspaceToken(false);
+          setAuthError(`Access Denied: "${rejectedEmail}" is not authorized to access JAM JUNCTION.`);
         }
       } else {
         setCurrentUser(null);
@@ -163,6 +170,32 @@ export default function App() {
       window.removeEventListener("popstate", handlePopState);
     };
   }, []);
+
+  const handleGoogleLogin = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const { user, accessToken } = await loginWithGoogle();
+      setCurrentUser(user);
+      setHasWorkspaceToken(!!accessToken);
+      showToast(`Signed in as ${user.email}`, "success");
+    } catch (err: unknown) {
+      setAuthError(err instanceof Error ? err.message : "Google authentication failed.");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logoutAdmin();
+    } catch {
+      // Ignore sign-out errors
+    }
+    setCurrentUser(null);
+    setHasWorkspaceToken(false);
+    setAuthError(null);
+  };
 
   const handleConnectGoogleSync = async () => {
     try {
@@ -555,6 +588,34 @@ export default function App() {
     );
   }
 
+  // Wait for Firebase Auth session restoration before rendering login or dashboard
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#0A0A0A] text-[#F5F5F7] relative flex items-center justify-center font-sans">
+        <InteractiveBackground />
+        <div className="relative z-10 flex flex-col items-center gap-3">
+          <Loader2 className="h-7 w-7 text-purple-400 animate-spin" />
+          <p className="text-xs font-mono uppercase tracking-[0.2em] text-white/60">
+            Checking session...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Enforce Google login strictly for the two authorized Gmail accounts
+  if (!isCloudAuthed) {
+    return (
+      <LoginPage
+        onGoogleLogin={handleGoogleLogin}
+        isLoading={authLoading}
+        error={authError}
+        onClearError={() => setAuthError(null)}
+        onNavigateLegal={(target) => navigateLegal(target)}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen text-[#F5F5F7] bg-[#0A0A0A] relative overflow-x-hidden font-sans selection:bg-purple-500/30 selection:text-white pb-8">
       
@@ -580,8 +641,14 @@ export default function App() {
             </h1>
           </div>
 
-          {/* Right Controls: Google Sync Connect (when token not cached yet) */}
+          {/* Right Controls: Google Sync Connect & Owner Sign Out */}
           <div className="flex items-center gap-2 justify-end text-xs font-mono shrink-0">
+            <span
+              className="hidden md:inline-block text-[11px] text-white/55 truncate max-w-[200px]"
+              title={currentUser?.email || ""}
+            >
+              {currentUser?.email}
+            </span>
             {!hasWorkspaceToken && (
               <button
                 onClick={handleConnectGoogleSync}
@@ -593,6 +660,14 @@ export default function App() {
                 <span className="sm:hidden">Sync</span>
               </button>
             )}
+            <button
+              onClick={handleLogout}
+              className="bg-white/5 hover:bg-red-500/20 border border-white/10 hover:border-red-400/40 text-white/75 hover:text-red-200 px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 cursor-pointer font-bold transition-all duration-300 text-[11px] sm:text-xs"
+              title={`Sign out (${currentUser?.email || "Admin"})`}
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
+            </button>
           </div>
 
         </div>

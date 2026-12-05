@@ -7,6 +7,7 @@ import { initializeApp, getApps, getApp } from "firebase/app";
 import { 
   getAuth, 
   GoogleAuthProvider,
+  signInWithPopup,
   signInWithCredential,
   signOut,
   onAuthStateChanged,
@@ -271,30 +272,71 @@ async function fetchGoogleUserInfo(accessToken: string): Promise<{
 }
 
 export async function loginWithGoogle(): Promise<{ user: User; accessToken: string | null }> {
-  const accessToken = await requestDirectGoogleToken({ prompt: "select_account" });
-  const profile = await fetchGoogleUserInfo(accessToken);
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
 
-  if (!isAllowedAdminEmail(profile.email) || !profile.email_verified) {
-    cachedWorkspaceToken = null;
-    await signOut(auth).catch(() => {});
-    throw new Error(
-      `Access Denied: "${profile.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
-    );
+  try {
+    const cred = await signInWithPopup(auth, provider);
+
+    if (!isAllowedAdminEmail(cred.user.email) || !cred.user.emailVerified) {
+      const rejectedEmail = cred.user.email || "Unknown account";
+      cachedWorkspaceToken = null;
+      await signOut(auth).catch(() => {});
+      throw new Error(
+        `Access Denied: "${rejectedEmail}" is not authorized to access JAM JUNCTION.`
+      );
+    }
+
+    return { user: cred.user, accessToken: cachedWorkspaceToken };
+  } catch (err: unknown) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : "";
+
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+      throw new Error("Sign-in window was closed before completing authentication.");
+    }
+    if (code === "auth/popup-blocked") {
+      throw new Error("Google sign-in popup was blocked. Please allow popups and try again.");
+    }
+
+    // Fallback to Google Identity Services direct token flow when Firebase popup handler cannot run on this origin
+    if (
+      code === "auth/unauthorized-domain" ||
+      code === "auth/operation-not-supported-in-this-environment"
+    ) {
+      const accessToken = await requestDirectGoogleToken({ prompt: "select_account" });
+      const profile = await fetchGoogleUserInfo(accessToken);
+
+      if (!isAllowedAdminEmail(profile.email) || !profile.email_verified) {
+        cachedWorkspaceToken = null;
+        await signOut(auth).catch(() => {});
+        throw new Error(
+          `Access Denied: "${profile.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+        );
+      }
+
+      const credential = GoogleAuthProvider.credential(null, accessToken);
+      const cred = await signInWithCredential(auth, credential);
+
+      if (!isAllowedAdminEmail(cred.user.email) || !cred.user.emailVerified) {
+        cachedWorkspaceToken = null;
+        await signOut(auth).catch(() => {});
+        throw new Error(
+          `Access Denied: "${cred.user.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+        );
+      }
+
+      cachedWorkspaceToken = accessToken;
+      return { user: cred.user, accessToken: cachedWorkspaceToken };
+    }
+
+    if (err instanceof Error) {
+      throw err;
+    }
+    throw new Error("Google authentication failed. Please try again.");
   }
-
-  const credential = GoogleAuthProvider.credential(null, accessToken);
-  const cred = await signInWithCredential(auth, credential);
-
-  if (!isAllowedAdminEmail(cred.user.email) || !cred.user.emailVerified) {
-    cachedWorkspaceToken = null;
-    await signOut(auth).catch(() => {});
-    throw new Error(
-      `Access Denied: "${cred.user.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
-    );
-  }
-
-  cachedWorkspaceToken = accessToken;
-  return { user: cred.user, accessToken: cachedWorkspaceToken };
 }
 
 export async function refreshWorkspaceAccessToken(): Promise<string> {
