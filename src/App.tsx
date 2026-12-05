@@ -293,7 +293,7 @@ export default function App() {
         adminAlertTo: supervisorEmail,
         clientName: newBooking.clientName,
         subject: `🎸 ${newBooking.clientName} — Booking Confirmed (${newBooking.type}, ${newBooking.timeSlot}, ${newBooking.hours} hrs @ ₹${newBooking.finalRate}/hr)`,
-        body: `Booking Confirmed — JAM JUNCTION\n\nClient / Band Name: ${newBooking.clientName}\n${newBooking.phoneNumber ? `📞 Contact Phone: ${newBooking.phoneNumber}\n` : ""}📅 Date: ${newBooking.date}\n🕒 Slot (24h): ${newBooking.timeSlot}\n⏱️ Duration: ${newBooking.hours} Hour${newBooking.hours !== 1 ? "s" : ""}\n🎸 Session Type: ${newBooking.type} Session (@ ₹${newBooking.finalRate}/hr)\n🎧 Total Bill: ₹${newBooking.totalAmount}\n\nRecipients: ${recipientsStr}\n${syncStatusNotes}`,
+        body: `Booking Confirmed — JAM JUNCTION\n\nClient / Band Name: ${newBooking.clientName}\n${newBooking.phoneNumber ? `📞 Contact Phone: ${newBooking.phoneNumber}\n` : ""}📅 Date: ${newBooking.date}\n🕒 Slot: ${newBooking.timeSlot}\n⏱️ Duration: ${newBooking.hours} Hour${newBooking.hours !== 1 ? "s" : ""}\n🎸 Session Type: ${newBooking.type} Session (@ ₹${newBooking.finalRate}/hr)\n🎧 Total Bill: ₹${newBooking.totalAmount}\n\nRecipients: ${recipientsStr}\n${syncStatusNotes}`,
         bookingId: newBooking.id,
         hours: newBooking.hours,
         totalAmount: newBooking.totalAmount,

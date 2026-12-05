@@ -43,22 +43,42 @@ function formatTimezoneOffset(dateObj: Date): string {
   return `${sign}${hh}:${mm}`;
 }
 
+function parseTimePart(raw: string, fallbackHour: number, fallbackMinute: number): { hour: number; minute: number } {
+  const match12 = raw.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (match12) {
+    let h = parseInt(match12[1], 10);
+    const m = parseInt(match12[2], 10);
+    const period = match12[3].toUpperCase();
+    if (period === "AM") {
+      h = h === 12 ? 0 : h;
+    } else {
+      h = h === 12 ? 12 : h + 12;
+    }
+    return { hour: h, minute: m };
+  }
+
+  const match24 = raw.match(/^(\d{1,2}):(\d{2})$/);
+  if (match24) {
+    return { hour: parseInt(match24[1], 10), minute: parseInt(match24[2], 10) };
+  }
+
+  return { hour: fallbackHour, minute: fallbackMinute };
+}
+
 function buildBookingStartEndISO(booking: Booking): {
   startDateTime: string;
   endDateTime: string;
   timeZone: string;
 } {
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
-  const parts = (booking.timeSlot || "14:00 - 16:00").split("-").map((s) => s.trim());
-  const startRaw = parts[0] && /^\d{2}:\d{2}$/.test(parts[0]) ? parts[0] : "14:00";
-  const endRaw = parts[1] && /^\d{2}:\d{2}$/.test(parts[1]) ? parts[1] : "16:00";
+  const parts = (booking.timeSlot || "2:00 PM - 4:00 PM").split("-").map((s) => s.trim());
+  const { hour: sh, minute: sm } = parseTimePart(parts[0] || "", 14, 0);
+  const { hour: eh, minute: em } = parseTimePart(parts[1] || "", 16, 0);
 
   const [y, m, d] = booking.date.split("-").map(Number);
-  const [sh, sm] = startRaw.split(":").map(Number);
-  const [eh, em] = endRaw.split(":").map(Number);
 
-  const startDate = new Date(y, (m || 1) - 1, d || 1, sh || 0, sm || 0, 0);
-  const endDate = new Date(y, (m || 1) - 1, d || 1, eh || 0, em || 0, 0);
+  const startDate = new Date(y, (m || 1) - 1, d || 1, sh, sm, 0);
+  const endDate = new Date(y, (m || 1) - 1, d || 1, eh, em, 0);
 
   // If end time is earlier or equal to start time (overnight session), advance endDate by 1 day
   if (endDate.getTime() <= startDate.getTime()) {
@@ -90,7 +110,7 @@ export async function sendBookingViaGmail(
     `Band / Client Name: ${booking.clientName}`,
     `Phone Number: ${booking.phoneNumber || "Not provided"}`,
     `Date: ${booking.date}`,
-    `Time Slot (24-Hr): ${booking.timeSlot}`,
+    `Time Slot: ${booking.timeSlot}`,
     `Duration: ${booking.hours} Hour${booking.hours !== 1 ? "s" : ""}`,
     `Session Mode: ${booking.type}`,
     `Hourly Rate: ₹${booking.finalRate}/hr`,

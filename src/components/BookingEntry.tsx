@@ -26,8 +26,33 @@ interface BookingEntryProps {
   onUpdateBooking?: (id: string, updates: Partial<Booking>) => void;
 }
 
-const HOURS_24 = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
+const HOURS_12 = ["12", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"];
 const MINUTES_LIST = ["00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55"];
+
+function to12Hour(time24: string): { hour12: string; minute: string; period: "AM" | "PM" } {
+  const [hStr, mStr] = time24.split(":");
+  const h24 = parseInt(hStr || "0", 10);
+  const minute = MINUTES_LIST.includes(mStr) ? mStr : String(parseInt(mStr || "0", 10)).padStart(2, "0");
+  const period: "AM" | "PM" = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return { hour12: String(h12), minute, period };
+}
+
+function to24Hour(hour12: string, minute: string, period: "AM" | "PM"): string {
+  const h = parseInt(hour12, 10) || 12;
+  let h24 = h;
+  if (period === "AM") {
+    h24 = h === 12 ? 0 : h;
+  } else {
+    h24 = h === 12 ? 12 : h + 12;
+  }
+  return `${String(h24).padStart(2, "0")}:${minute}`;
+}
+
+function formatTime12(time24: string): string {
+  const { hour12, minute, period } = to12Hour(time24);
+  return `${hour12}:${minute} ${period}`;
+}
 
 function timeToMinutes(timeStr: string): number {
   const [h, m] = timeStr.split(":").map(Number);
@@ -140,7 +165,7 @@ export default function BookingEntry({
     const trimmedName = clientName.trim();
     const trimmedPhone = phoneNumber.trim();
     const bookingId = "b_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8);
-    const timeSlotStr = `${startTime} - ${endTime}`;
+    const timeSlotStr = `${formatTime12(startTime)} - ${formatTime12(endTime)}`;
 
     const candidate: Booking = {
       id: bookingId,
@@ -211,8 +236,8 @@ export default function BookingEntry({
       return (a.timeSlot || "").localeCompare(b.timeSlot || "");
     });
 
-  const [startHour, startMinute] = startTime.split(":");
-  const [endHour, endMinute] = endTime.split(":");
+  const start12 = to12Hour(startTime);
+  const end12 = to12Hour(endTime);
 
   return (
     <div className="max-w-7xl mx-auto relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-3.5 sm:gap-4 items-start">
@@ -440,12 +465,12 @@ export default function BookingEntry({
             </div>
           </div>
 
-          {/* ROW 3: COMPACT 24-HOUR START / END TIME & DURATION */}
+          {/* ROW 3: NORMAL 12-HOUR START / END TIME & DURATION */}
           <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[10px] font-bold text-white uppercase tracking-wider font-mono flex items-center gap-1.5">
                 <Clock className="h-3 w-3 text-purple-400" />
-                <span>24-Hour Time Slot &amp; Duration</span>
+                <span>Time Slot &amp; Duration</span>
               </span>
 
               <div className="flex items-center gap-1.5">
@@ -488,55 +513,89 @@ export default function BookingEntry({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {/* Start Time (24h) */}
+              {/* Start Time */}
               <div className="flex items-center gap-1.5 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 font-mono">
-                <span className="text-[10px] uppercase text-gray-400 shrink-0 mr-1">Start</span>
+                <span className="text-[10px] uppercase text-gray-400 shrink-0 mr-0.5">Start</span>
                 <select
-                  aria-label="Start Hour (24-hour)"
-                  value={startHour}
-                  onChange={(e) => handleStartTimeChange(`${e.target.value}:${startMinute}`)}
+                  aria-label="Start Hour"
+                  value={start12.hour12}
+                  onChange={(e) =>
+                    handleStartTimeChange(to24Hour(e.target.value, start12.minute, start12.period))
+                  }
                   className="flex-1 min-w-0 bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-white focus:outline-none cursor-pointer"
                 >
-                  {HOURS_24.map((h) => (
+                  {HOURS_12.map((h) => (
                     <option key={`sh-${h}`} value={h}>{h}</option>
                   ))}
                 </select>
                 <span className="text-gray-400 font-bold text-xs">:</span>
                 <select
                   aria-label="Start Minute"
-                  value={startMinute}
-                  onChange={(e) => handleStartTimeChange(`${startHour}:${e.target.value}`)}
+                  value={start12.minute}
+                  onChange={(e) =>
+                    handleStartTimeChange(to24Hour(start12.hour12, e.target.value, start12.period))
+                  }
                   className="flex-1 min-w-0 bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-white focus:outline-none cursor-pointer"
                 >
                   {MINUTES_LIST.map((m) => (
                     <option key={`sm-${m}`} value={m}>{m}</option>
                   ))}
                 </select>
+                <select
+                  aria-label="Start AM or PM"
+                  value={start12.period}
+                  onChange={(e) =>
+                    handleStartTimeChange(
+                      to24Hour(start12.hour12, start12.minute, e.target.value as "AM" | "PM")
+                    )
+                  }
+                  className="bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-purple-300 focus:outline-none cursor-pointer shrink-0"
+                >
+                  <option value="AM">AM</option>
+                  <option value="PM">PM</option>
+                </select>
               </div>
 
-              {/* End Time (24h) */}
+              {/* End Time */}
               <div className="flex items-center gap-1.5 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 font-mono">
-                <span className="text-[10px] uppercase text-gray-400 shrink-0 mr-1">End</span>
+                <span className="text-[10px] uppercase text-gray-400 shrink-0 mr-0.5">End</span>
                 <select
-                  aria-label="End Hour (24-hour)"
-                  value={endHour}
-                  onChange={(e) => handleEndTimeChange(`${e.target.value}:${endMinute}`)}
+                  aria-label="End Hour"
+                  value={end12.hour12}
+                  onChange={(e) =>
+                    handleEndTimeChange(to24Hour(e.target.value, end12.minute, end12.period))
+                  }
                   className="flex-1 min-w-0 bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-white focus:outline-none cursor-pointer"
                 >
-                  {HOURS_24.map((h) => (
+                  {HOURS_12.map((h) => (
                     <option key={`eh-${h}`} value={h}>{h}</option>
                   ))}
                 </select>
                 <span className="text-gray-400 font-bold text-xs">:</span>
                 <select
                   aria-label="End Minute"
-                  value={endMinute}
-                  onChange={(e) => handleEndTimeChange(`${endHour}:${e.target.value}`)}
+                  value={end12.minute}
+                  onChange={(e) =>
+                    handleEndTimeChange(to24Hour(end12.hour12, e.target.value, end12.period))
+                  }
                   className="flex-1 min-w-0 bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-white focus:outline-none cursor-pointer"
                 >
                   {MINUTES_LIST.map((m) => (
                     <option key={`em-${m}`} value={m}>{m}</option>
                   ))}
+                </select>
+                <select
+                  aria-label="End AM or PM"
+                  value={end12.period}
+                  onChange={(e) =>
+                    handleEndTimeChange(
+                      to24Hour(end12.hour12, end12.minute, e.target.value as "AM" | "PM")
+                    )
+                  }
+                  className="bg-[#161622] border border-purple-500/30 rounded px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs font-bold text-purple-300 focus:outline-none cursor-pointer shrink-0"
+                >
+                  <option value="AM">AM</option>
+                  <option value="PM">PM</option>
                 </select>
               </div>
             </div>
@@ -557,7 +616,7 @@ export default function BookingEntry({
                 </button>
               ))}
               <span className="ml-auto text-[10px] font-mono text-purple-300">
-                {startTime} – {endTime}
+                {formatTime12(startTime)} – {formatTime12(endTime)}
               </span>
             </div>
           </div>
