@@ -40,7 +40,7 @@ service cloud.firestore {
           'id', 'clientName', 'phoneNumber', 'date', 'timeSlot', 'type',
           'defaultRate', 'overrideRate', 'finalRate', 'hours', 'totalAmount',
           'advancePaid', 'status', 'equipment', 'customRequests', 'reminderSent',
-          'createdAt', 'startedAt'
+          'createdAt', 'startedAt', 'timelineRevenueOnly'
         ])
         && data.id is string && data.id.size() > 0 && data.id.size() <= 128
         && data.clientName is string && data.clientName.size() > 0 && data.clientName.size() <= 150
@@ -51,6 +51,7 @@ service cloud.firestore {
         && (!('equipment' in data) || (data.equipment is list && data.equipment.size() <= 25))
         && (!('customRequests' in data) || (data.customRequests is string && data.customRequests.size() <= 1000))
         && (!('reminderSent' in data) || data.reminderSent is bool)
+        && (!('timelineRevenueOnly' in data) || data.timelineRevenueOnly is bool)
         && data.date is string && data.date.size() > 0 && data.date.size() <= 30
         && data.timeSlot is string && data.timeSlot.size() > 0 && data.timeSlot.size() <= 60
         && data.type in ['Jam', 'Karaoke', 'Recording']

@@ -21,7 +21,8 @@ import {
   Share2,
   Copy,
   Send,
-  X
+  X,
+  Upload
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -35,6 +36,7 @@ import {
 } from "recharts";
 import { ALLOWED_ADMIN_EMAILS, getCachedWorkspaceToken } from "../firebase";
 import { sendCustomEmailViaGmail } from "../services/googleWorkspace";
+import { getStartTimeSortKey } from "../services/bookingImportParser";
 
 interface RevenueAnalyticsProps {
   bookings: Booking[];
@@ -42,6 +44,7 @@ interface RevenueAnalyticsProps {
   userEmail: string;
   onWorkspaceTokenChange?: (connected: boolean) => void;
   isDarkMode?: boolean;
+  onOpenImport?: () => void;
 }
 
 interface DailyIncomeItem {
@@ -109,7 +112,8 @@ export default function RevenueAnalytics({
   bookings,
   onSendEmailLog,
   onWorkspaceTokenChange,
-  isDarkMode = false
+  isDarkMode = false,
+  onOpenImport
 }: RevenueAnalyticsProps) {
   const [viewMode, setViewMode] = useState<"weekly" | "monthly">("weekly");
   const [chartMode, setChartMode] = useState<"stacked" | "total">("stacked");
@@ -154,14 +158,18 @@ export default function RevenueAnalytics({
   const periodNoun = viewMode === "weekly" ? "Weekly" : "Monthly";
   const periodShortNoun = viewMode === "weekly" ? "Week" : "Month";
 
-  // Filter bookings for active Weekly or Monthly period
+  // Filter & chronologically sort bookings for active Weekly or Monthly period
   const periodBookings = useMemo(() => {
-    if (viewMode === "weekly") {
-      return bookings.filter(
-        (b) => b.date && b.date >= selectedWeekStart && b.date <= selectedWeekEnd
-      );
-    }
-    return bookings.filter((b) => b.date && b.date.startsWith(selectedMonth));
+    const filtered =
+      viewMode === "weekly"
+        ? bookings.filter((b) => b.date && b.date >= selectedWeekStart && b.date <= selectedWeekEnd)
+        : bookings.filter((b) => b.date && b.date.startsWith(selectedMonth));
+
+    return [...filtered].sort((a, b) => {
+      const dateCmp = a.date.localeCompare(b.date);
+      if (dateCmp !== 0) return dateCmp;
+      return getStartTimeSortKey(a.timeSlot) - getStartTimeSortKey(b.timeSlot);
+    });
   }, [bookings, viewMode, selectedWeekStart, selectedWeekEnd, selectedMonth]);
 
   // Compute period stats
@@ -811,14 +819,26 @@ Shared across all authorized studio email IDs.
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsShareModalOpen(true)}
-            className="cursor-pointer bg-teal-600 hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400 text-white dark:text-slate-950 text-xs font-semibold px-4 py-2 rounded-xl shadow-sm flex items-center gap-1.5 transition-colors"
-          >
-            <Share2 className="h-3.5 w-3.5" />
-            <span>Email {periodNoun} Report</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenImport && (
+              <button
+                type="button"
+                onClick={onOpenImport}
+                className="cursor-pointer bg-white hover:bg-slate-50 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Upload className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                <span>Import Excel</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsShareModalOpen(true)}
+              className="cursor-pointer bg-teal-600 hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400 text-white dark:text-slate-950 text-xs font-semibold px-4 py-2 rounded-xl shadow-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Email {periodNoun} Report</span>
+            </button>
+          </div>
         </div>
       </div>
 

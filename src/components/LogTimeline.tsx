@@ -30,6 +30,7 @@ import LiveCountdown from "./LiveCountdown";
 import EditBookingModal from "./EditBookingModal";
 import { ALLOWED_ADMIN_EMAILS, getCachedWorkspaceToken } from "../firebase";
 import { sendCustomEmailViaGmail } from "../services/googleWorkspace";
+import { getStartTimeSortKey } from "../services/bookingImportParser";
 
 interface LogTimelineProps {
   emailLogs: EmailLog[];
@@ -150,17 +151,48 @@ export default function LogTimeline({
     return null;
   };
 
-  const filteredLogs = emailLogs.filter((log) => {
-    const matchesType = typeFilter === "All" || log.type === typeFilter.toLowerCase();
-    const resolvedName = getLogClientName(log) || "";
-    const phone = getLogPhoneNumber(log) || "";
-    const matchesSearch =
-      resolvedName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      phone.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.subject.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      log.body.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesType && matchesSearch;
-  });
+  const getLogSortKey = (log: EmailLog): { dateKey: string; timeMins: number; ts: string } => {
+    const linked = getLinkedBooking(log);
+    if (linked?.date) {
+      return {
+        dateKey: linked.date,
+        timeMins: getStartTimeSortKey(linked.timeSlot),
+        ts: log.timestamp || ""
+      };
+    }
+    const bodyDateMatch = log.body.match(/(?:📅\s*)?Date:\s*(\d{4}-\d{2}-\d{2})/i);
+    const bodySlotMatch = log.body.match(/(?:🕒\s*)?Slot:\s*([^\n]+)/i);
+    if (bodyDateMatch?.[1]) {
+      return {
+        dateKey: bodyDateMatch[1],
+        timeMins: bodySlotMatch?.[1] ? getStartTimeSortKey(bodySlotMatch[1]) : 0,
+        ts: log.timestamp || ""
+      };
+    }
+    const tsDate = (log.timestamp || "").slice(0, 10);
+    return { dateKey: tsDate, timeMins: -1, ts: log.timestamp || "" };
+  };
+
+  const filteredLogs = emailLogs
+    .filter((log) => {
+      const matchesType = typeFilter === "All" || log.type === typeFilter.toLowerCase();
+      const resolvedName = getLogClientName(log) || "";
+      const phone = getLogPhoneNumber(log) || "";
+      const matchesSearch =
+        resolvedName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        phone.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        log.subject.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        log.body.toLowerCase().includes(searchQuery.toLowerCase());
+      return matchesType && matchesSearch;
+    })
+    .sort((a, b) => {
+      const ka = getLogSortKey(a);
+      const kb = getLogSortKey(b);
+      const dateCmp = kb.dateKey.localeCompare(ka.dateKey);
+      if (dateCmp !== 0) return dateCmp;
+      if (ka.timeMins !== kb.timeMins) return kb.timeMins - ka.timeMins;
+      return kb.ts.localeCompare(ka.ts);
+    });
 
   const handleCopy = (id: string, text: string) => {
     navigator.clipboard.writeText(text);

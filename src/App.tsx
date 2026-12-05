@@ -19,14 +19,7 @@ import ImportBookingsModal, {
   BulkImportResult
 } from "./components/ImportBookingsModal";
 import { createBookingCalendarEvent, dispatchBookingToAdmins } from "./services/googleWorkspace";
-import {
-  ImportBookingDraft,
-  RECOVERED_BATCH_MARKER,
-  fetchRecoveredBookingsAsset,
-  getLocalTodayISO,
-  parseJamJunctionLogBlocks,
-  sortDraftsChronologically
-} from "./services/bookingImportParser";
+import { ImportBookingDraft, getLocalTodayISO, parseCsvBookingsWithMeta } from "./services/bookingImportParser";
 import {
   db,
   auth,
@@ -148,15 +141,15 @@ export default function App() {
   const isAuthenticated = isCloudAuthed || isAllowedAdminEmail(googleSessionEmail);
   const supervisorEmail = currentUser?.email || googleSessionEmail || ADMIN_EMAIL;
 
-  // Import recovered bookings modal state
+  // Import Excel / booking data modal state
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
-  // One-time Firestore auto-sync guards for the user's attached recovery file (data_cfd594d6.txt)
+  // One-time Firestore sync guards for the attached weekly CSV batch (Timeline & Revenue only)
   const bookingsLoadedRef = useRef(false);
   const mailLoadedRef = useRef(false);
   const latestBookingsRef = useRef<Booking[]>([]);
   const latestEmailLogsRef = useRef<EmailLog[]>([]);
-  const autoRecoveryAttemptedRef = useRef(false);
+  const attachedCsvSyncedRef = useRef(false);
 
   // Toast notification feedback
   const [activeToast, setActiveToast] = useState<{ id: string; message: string; type: "success" | "info" } | null>(null);
@@ -291,7 +284,7 @@ export default function App() {
       firestoreNoticeShownRef.current = false;
       bookingsLoadedRef.current = false;
       mailLoadedRef.current = false;
-      autoRecoveryAttemptedRef.current = false;
+      attachedCsvSyncedRef.current = false;
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not sign out.", "info");
     }
@@ -328,118 +321,147 @@ export default function App() {
     ];
 
     const bookingsQuery = query(collection(db, bookingsPath), limit(500));
-    const maybeAutoRestoreAttachedBookings = async () => {
+
+    // One-time guarded sync for the user's attached Weekly Report CSV into Timeline & Revenue Analytics only
+    const ATTACHED_CSV_PATH =
+      "/assets/aistudio/THE_JAM_JUNCTION_Weekly_Report_2026-11-30_to_2026-12-06__1__a5b9f76d.csv";
+    const ATTACHED_CSV_MARKER = "CSV_BATCH_a5b9f76d";
+
+    const maybeSyncAttachedWeeklyCsv = async () => {
       if (
-        autoRecoveryAttemptedRef.current ||
+        attachedCsvSyncedRef.current ||
         !bookingsLoadedRef.current ||
         !mailLoadedRef.current
       ) {
         return;
       }
-      autoRecoveryAttemptedRef.current = true;
+      attachedCsvSyncedRef.current = true;
 
-      // Skip if this uploaded batch was already restored to Firestore (checked via Timeline logs)
-      const alreadyMarked = latestEmailLogsRef.current.some(
-        (log) => log.body && log.body.includes(RECOVERED_BATCH_MARKER)
-      );
-      if (alreadyMarked) return;
+      // Skip if this attached CSV batch has already been recorded in Firestore Timeline logs
+      if (latestEmailLogsRef.current.some((log) => log.body && log.body.includes(ATTACHED_CSV_MARKER))) {
+        return;
+      }
 
       try {
-        const rawText = await fetchRecoveredBookingsAsset();
-        const parsed = sortDraftsChronologically(parseJamJunctionLogBlocks(rawText));
-        if (parsed.length === 0) return;
+        const res = await fetch(ATTACHED_CSV_PATH);
+        if (!res.ok) return;
+        const rawCsv = await res.text();
+        const { drafts: parsedRows } = parseCsvBookingsWithMeta(rawCsv);
+        if (parsedRows.length === 0) return;
 
-        const existingKeys = new Set(
-          latestBookingsRef.current.map(
-            (b) =>
-              `${b.clientName.trim().toLowerCase()}|${b.date.trim()}|${(b.timeSlot || "").trim().toLowerCase()}`
-          )
-        );
-
-        const toInsert = parsed.filter((d) => {
-          const key = `${d.clientName.trim().toLowerCase()}|${d.date.trim()}|${d.timeSlot.trim().toLowerCase()}`;
-          return !existingKeys.has(key);
-        });
-
-        if (toInsert.length === 0) return;
-
-        const recipientsStr = ALLOWED_ADMIN_EMAILS.join(", ");
-        let insertedCount = 0;
-
-        for (const item of toInsert) {
-          const safeAdvance = Math.max(0, item.advancePaid || 0);
-          const remaining = Math.max(0, item.totalAmount - safeAdvance);
-
-          const bookingPayload: Record<string, unknown> = {
-            clientName: item.clientName.slice(0, 150),
-            date: item.date.slice(0, 30),
-            timeSlot: item.timeSlot.slice(0, 60),
-            type: item.type,
-            defaultRate: item.finalRate,
-            overrideRate: null,
-            finalRate: item.finalRate,
-            hours: item.hours,
-            totalAmount: item.totalAmount,
-            advancePaid: safeAdvance,
-            status: item.status,
-            equipment: [],
-            customRequests: (item.customRequests || "").slice(0, 1000),
-            reminderSent: true,
-            createdAt: serverTimestamp()
-          };
-          if (item.phoneNumber) {
-            bookingPayload.phoneNumber = item.phoneNumber.slice(0, 30);
+        const existingBookingByKey = new Map<string, Booking>();
+        for (const b of latestBookingsRef.current) {
+          const key = `${b.clientName.trim().toLowerCase()}|${b.date.trim()}|${(b.timeSlot || "").trim().toLowerCase()}`;
+          if (!existingBookingByKey.has(key)) {
+            existingBookingByKey.set(key, b);
           }
-
-          const docRef = await addDoc(collection(db, "bookings"), bookingPayload);
-          insertedCount += 1;
-
-          const mailSubject = (
-            item.originalSubject ||
-            `🎸 ${item.clientName} — Booking Confirmed (${item.type}, ${item.timeSlot}, ${item.hours} hrs @ ₹${item.finalRate}/hr)`
-          ).slice(0, 300);
-
-          const baseBody =
-            item.originalBody ||
-            `Booking Confirmed — JAM JUNCTION\n\nClient / Band Name: ${item.clientName}\n${
-              item.phoneNumber ? `📞 Contact Phone: ${item.phoneNumber}\n` : ""
-            }📅 Date: ${item.date}\n🕒 Slot: ${item.timeSlot}\n⏱️ Duration: ${item.hours} Hour${
-              item.hours !== 1 ? "s" : ""
-            }\n🎸 Session Type: ${item.type} Session (@ ₹${item.finalRate}/hr)\n🎧 Total Bill: ₹${item.totalAmount.toLocaleString()}\n💳 Advance Paid: ₹${safeAdvance.toLocaleString()}\n💰 Remaining to Collect: ₹${remaining.toLocaleString()}\n\nRecipients: ${recipientsStr}`;
-
-          const mailPayload: Record<string, unknown> = {
-            to: recipientsStr.slice(0, 200),
-            adminAlertTo: supervisorEmail.slice(0, 200),
-            clientName: item.clientName.slice(0, 150),
-            subject: mailSubject,
-            body: `${baseBody}\n\nRecovered from ${RECOVERED_BATCH_MARKER}`.slice(0, 24900),
-            bookingId: docRef.id.slice(0, 128),
-            hours: item.hours,
-            totalAmount: item.totalAmount,
-            status: "sent",
-            createdAt: serverTimestamp()
-          };
-          if (item.phoneNumber) {
-            mailPayload.phoneNumber = item.phoneNumber.slice(0, 30);
-          }
-
-          await addDoc(collection(db, "mail"), mailPayload).catch(() => {});
         }
 
-        if (insertedCount > 0) {
+        const existingTimelineBookingIds = new Set(
+          latestEmailLogsRef.current.map((l) => l.bookingId).filter((id): id is string => Boolean(id))
+        );
+
+        const recipientsStr = ALLOWED_ADMIN_EMAILS.join(", ");
+        let addedRevenueCount = 0;
+        let addedTimelineCount = 0;
+        let totalAddedValue = 0;
+
+        for (const item of parsedRows) {
+          const key = `${item.clientName.trim().toLowerCase()}|${item.date.trim()}|${item.timeSlot.trim().toLowerCase()}`;
+          const existingMatch = existingBookingByKey.get(key);
+
+          const safeAdvance = Math.max(0, Math.round(item.advancePaid || 0));
+          const safeTotal = Math.max(0, Math.round(item.totalAmount || 0));
+          const safeHours = Math.max(0.25, Math.min(24, item.hours || 1));
+          const safeRate = Math.max(0, Math.round(item.finalRate || 0));
+          const remaining = Math.max(0, safeTotal - safeAdvance);
+
+          let bookingId = existingMatch?.id;
+          if (!bookingId) {
+            const bookingPayload: Record<string, unknown> = {
+              clientName: item.clientName.trim().slice(0, 150),
+              date: item.date.slice(0, 30),
+              timeSlot: item.timeSlot.slice(0, 60),
+              type: item.type,
+              defaultRate: safeRate,
+              overrideRate: null,
+              finalRate: safeRate,
+              hours: safeHours,
+              totalAmount: safeTotal,
+              advancePaid: safeAdvance,
+              status: item.status,
+              equipment: [],
+              customRequests: (item.customRequests || "").slice(0, 1000),
+              reminderSent: true,
+              timelineRevenueOnly: true,
+              createdAt: serverTimestamp()
+            };
+            if (item.phoneNumber) {
+              bookingPayload.phoneNumber = item.phoneNumber.slice(0, 30);
+            }
+
+            const docRef = await addDoc(collection(db, "bookings"), bookingPayload);
+            bookingId = docRef.id;
+            addedRevenueCount += 1;
+            totalAddedValue += safeTotal;
+          }
+
+          if (bookingId && !existingTimelineBookingIds.has(bookingId)) {
+            const mailSubject = `🎸 ${item.clientName} — Payment & Booking Log (${item.type}, ${item.date}, ${safeHours} hrs · ₹${safeTotal.toLocaleString()})`.slice(
+              0,
+              300
+            );
+            const mailBody = `Booking & Payment Record — JAM JUNCTION\n\nClient / Band Name: ${item.clientName}\n${
+              item.phoneNumber ? `📞 Contact Phone: ${item.phoneNumber}\n` : ""
+            }📅 Date: ${item.date}\n🕒 Slot: ${item.timeSlot}\n⏱️ Duration: ${safeHours} Hour${
+              safeHours !== 1 ? "s" : ""
+            }\n🎸 Session Type: ${item.type} Session (@ ₹${safeRate}/hr)\n🎧 Final Amount Paid: ₹${safeTotal.toLocaleString()}\n💳 Advance Paid: ₹${safeAdvance.toLocaleString()}\n💰 Remaining: ₹${remaining.toLocaleString()}${
+              item.customRequests ? `\n📝 Notes: ${item.customRequests}` : ""
+            }\n📌 Status: ${item.status}\n\nRecipients: ${recipientsStr}\nDestination: Timeline & Revenue Analytics Only (Excluded from Live Schedule)\nSource: Weekly Report CSV (Nov 30 – Dec 6, 2026) [${ATTACHED_CSV_MARKER}]`.slice(
+              0,
+              24900
+            );
+
+            const mailPayload: Record<string, unknown> = {
+              to: recipientsStr.slice(0, 200),
+              adminAlertTo: supervisorEmail.slice(0, 200),
+              clientName: item.clientName.trim().slice(0, 150),
+              subject: mailSubject,
+              body: mailBody,
+              bookingId: bookingId.slice(0, 128),
+              hours: safeHours,
+              totalAmount: safeTotal,
+              status: "sent",
+              createdAt: serverTimestamp()
+            };
+            if (item.phoneNumber) {
+              mailPayload.phoneNumber = item.phoneNumber.slice(0, 30);
+            }
+
+            await addDoc(collection(db, "mail"), mailPayload).catch(() => {});
+            addedTimelineCount += 1;
+          }
+        }
+
+        if (addedRevenueCount > 0 || addedTimelineCount > 0) {
           recordAuditLog({
             action: "import",
             entity: "booking",
-            targetName: "Recovered File Sync",
-            summary: `Auto-restored ${insertedCount} booking${insertedCount !== 1 ? "s" : ""} from ${RECOVERED_BATCH_MARKER} into Cloud Firestore.`
+            targetName: "Weekly Report CSV (Nov 30 – Dec 6, 2026)",
+            summary: `Synced ${addedRevenueCount} revenue record${addedRevenueCount !== 1 ? "s" : ""} (₹${totalAddedValue.toLocaleString()}) and ${addedTimelineCount} Timeline log${addedTimelineCount !== 1 ? "s" : ""} from attached CSV (Timeline & Revenue Only).`,
+            changes: [
+              "Destination: Timeline & Revenue Only",
+              `Revenue Records Added: ${addedRevenueCount}`,
+              `Timeline Entries Added: ${addedTimelineCount}`
+            ]
           });
           showToast(
-            `✓ Restored ${insertedCount} booking${insertedCount !== 1 ? "s" : ""} from your uploaded file to Cloud Firestore.`,
+            `✓ Added ${Math.max(addedRevenueCount, addedTimelineCount)} CSV records to Timeline & Revenue Analytics.`,
             "success"
           );
         }
       } catch (err) {
-        console.error("Auto-restore recovery file failed:", err);
+        console.error("Attached CSV sync skipped:", err);
       }
     };
 
@@ -466,7 +488,7 @@ export default function App() {
         latestBookingsRef.current = loaded;
         bookingsLoadedRef.current = true;
         setBookings(loaded);
-        void maybeAutoRestoreAttachedBookings();
+        void maybeSyncAttachedWeeklyCsv();
       },
       (error) => {
         reportFirestoreError(error, OperationType.LIST, bookingsPath, "Could not load bookings from Firestore.");
@@ -537,7 +559,7 @@ export default function App() {
         latestEmailLogsRef.current = loadedLogs;
         mailLoadedRef.current = true;
         setEmailLogs(loadedLogs);
-        void maybeAutoRestoreAttachedBookings();
+        void maybeSyncAttachedWeeklyCsv();
       },
       (error) => {
         reportFirestoreError(error, OperationType.LIST, mailPath, "Could not load timeline logs from Firestore.");
@@ -717,21 +739,27 @@ export default function App() {
     }
   };
 
-  // Bulk import recovered bookings directly into Cloud Firestore (no duplicate blocking) + optional Google Calendar sync for upcoming dates
+  // Bulk import bookings & Excel payment sheets into Cloud Firestore (supports Timeline & Revenue Only mode)
   const handleBulkImportBookings = async (
     drafts: ImportBookingDraft[],
-    options: { createCalendarForUpcoming: boolean; sourceLabel?: string },
+    options: {
+      timelineRevenueOnly: boolean;
+      createCalendarForUpcoming: boolean;
+      sourceLabel?: string;
+    },
     onProgress: (progress: BulkImportProgress) => void
   ): Promise<BulkImportResult> => {
     const todayISO = getLocalTodayISO();
     const recipientsStr = ALLOWED_ADMIN_EMAILS.join(", ");
     const calendarSkippedOrFailed: string[] = [];
+    const timelineRevenueOnly = Boolean(options.timelineRevenueOnly);
 
     let savedBookings = 0;
     let savedTimelineLogs = 0;
     let calendarEventsCreated = 0;
 
     const hasUpcomingToSync =
+      !timelineRevenueOnly &&
       options.createCalendarForUpcoming &&
       drafts.some((d) => d.date >= todayISO && d.status !== "Cancelled" && d.status !== "Completed");
 
@@ -778,6 +806,7 @@ export default function App() {
         equipment: [],
         customRequests: (item.customRequests || "").slice(0, 1000),
         reminderSent: true,
+        timelineRevenueOnly,
         createdAt: serverTimestamp()
       };
       if (item.phoneNumber) {
@@ -804,10 +833,12 @@ export default function App() {
         equipment: [],
         customRequests: (item.customRequests || "").slice(0, 1000),
         reminderSent: true,
+        timelineRevenueOnly,
         createdAt: new Date().toISOString()
       };
 
       const isUpcomingEligible =
+        !timelineRevenueOnly &&
         options.createCalendarForUpcoming &&
         item.date >= todayISO &&
         item.status !== "Cancelled" &&
@@ -829,31 +860,39 @@ export default function App() {
 
       const mailSubject = (
         item.originalSubject ||
-        `🎸 ${savedBooking.clientName} — Booking Confirmed (${savedBooking.type}, ${savedBooking.timeSlot}, ${savedBooking.hours} hrs @ ₹${savedBooking.finalRate}/hr)`
+        `🎸 ${savedBooking.clientName} — ${timelineRevenueOnly ? "Payment & Booking Log" : "Booking Confirmed"} (${
+          savedBooking.type
+        }, ${savedBooking.date}, ${savedBooking.hours} hrs · ₹${savedBooking.totalAmount.toLocaleString()})`
       ).slice(0, 300);
 
-      const syncSummary = [
-        "Gmail Sent: Skipped (Recovery Import)",
-        calendarCreatedForRow
-          ? "Google Calendar Event: Added"
-          : item.calendarAlreadyAdded
-          ? "Google Calendar Event: Previously Added"
-          : "Google Calendar Event: Skipped"
-      ].join("\n");
+      const syncSummary = timelineRevenueOnly
+        ? "Destination: Timeline & Revenue Analytics Only (Excluded from Live Schedule)\nGmail Sent: Skipped (Sheet Import)\nGoogle Calendar Event: Skipped"
+        : [
+            "Gmail Sent: Skipped (Bulk Import)",
+            calendarCreatedForRow
+              ? "Google Calendar Event: Added"
+              : item.calendarAlreadyAdded
+              ? "Google Calendar Event: Previously Added"
+              : "Google Calendar Event: Skipped"
+          ].join("\n");
 
       const mailBody = (
         item.originalBody
-          ? `${item.originalBody}\n\nImported via ${options.sourceLabel || "Recovery Importer"}`
-          : `Booking Confirmed — JAM JUNCTION (Recovered Import)\n\nClient / Band Name: ${savedBooking.clientName}\n${
+          ? `${item.originalBody}\n\nImported via ${options.sourceLabel || "Data Importer"}${
+              timelineRevenueOnly ? " (Timeline & Revenue Only)" : ""
+            }`
+          : `${
+              timelineRevenueOnly ? "Booking & Payment Record" : "Booking Confirmed"
+            } — JAM JUNCTION\n\nClient / Band Name: ${savedBooking.clientName}\n${
               savedBooking.phoneNumber ? `📞 Contact Phone: ${savedBooking.phoneNumber}\n` : ""
             }📅 Date: ${savedBooking.date}\n🕒 Slot: ${savedBooking.timeSlot}\n⏱️ Duration: ${
               savedBooking.hours
             } Hour${savedBooking.hours !== 1 ? "s" : ""}\n🎸 Session Type: ${
               savedBooking.type
-            } Session (@ ₹${savedBooking.finalRate}/hr)\n🎧 Total Bill: ₹${savedBooking.totalAmount.toLocaleString()}\n💳 Advance Paid: ₹${safeAdvance.toLocaleString()}\n💰 Remaining to Collect: ₹${remaining.toLocaleString()}${
-              savedBooking.customRequests ? `\n📝 Notes: ${savedBooking.customRequests}` : ""
+            } Session (@ ₹${savedBooking.finalRate}/hr)\n🎧 Final Amount Paid: ₹${savedBooking.totalAmount.toLocaleString()}\n💳 Advance Paid: ₹${safeAdvance.toLocaleString()}\n💰 Remaining: ₹${remaining.toLocaleString()}${
+              savedBooking.customRequests ? `\n📝 Notes / Payment Mode: ${savedBooking.customRequests}` : ""
             }\n📌 Status: ${savedBooking.status}\n\nRecipients: ${recipientsStr}\n${syncSummary}\nSource: ${
-              options.sourceLabel || "Imported Text"
+              options.sourceLabel || "Imported Sheet"
             }`
       ).slice(0, 24900);
 
@@ -891,21 +930,26 @@ export default function App() {
     recordAuditLog({
       action: "import",
       entity: "booking",
-      targetName: options.sourceLabel || "Bulk Recovery Import",
-      summary: `Imported ${savedBookings} booking${savedBookings !== 1 ? "s" : ""} (total ₹${totalImportedValue.toLocaleString()}) into Firestore${
-        calendarEventsCreated > 0 ? ` and added ${calendarEventsCreated} to Google Calendar` : ""
-      }.`,
+      targetName: options.sourceLabel || "Excel / Bulk Import",
+      summary: timelineRevenueOnly
+        ? `Imported ${savedBookings} record${savedBookings !== 1 ? "s" : ""} (total ₹${totalImportedValue.toLocaleString()}) into Timeline & Revenue Analytics only (excluded from Live Schedule).`
+        : `Imported ${savedBookings} booking${savedBookings !== 1 ? "s" : ""} (total ₹${totalImportedValue.toLocaleString()}) into Firestore${
+            calendarEventsCreated > 0 ? ` and added ${calendarEventsCreated} to Google Calendar` : ""
+          }.`,
       changes: [
-        `Bookings Imported: ${savedBookings}`,
+        `Destination: ${timelineRevenueOnly ? "Timeline & Revenue Only" : "Schedule + Timeline + Revenue"}`,
+        `Records Saved: ${savedBookings}`,
         `Timeline Entries Logged: ${savedTimelineLogs}`,
         ...(calendarEventsCreated > 0 ? [`Google Calendar Events Created: ${calendarEventsCreated}`] : [])
       ]
     });
 
     showToast(
-      `✓ Imported ${savedBookings} booking${savedBookings !== 1 ? "s" : ""} to Cloud Firestore${
-        calendarEventsCreated > 0 ? ` & added ${calendarEventsCreated} to Google Calendar` : ""
-      }.`,
+      timelineRevenueOnly
+        ? `✓ Added ${savedBookings} record${savedBookings !== 1 ? "s" : ""} to Timeline & Revenue Analytics (excluded from Live Schedule).`
+        : `✓ Imported ${savedBookings} booking${savedBookings !== 1 ? "s" : ""} to Cloud Firestore${
+            calendarEventsCreated > 0 ? ` & added ${calendarEventsCreated} to Google Calendar` : ""
+          }.`,
       "success"
     );
 
@@ -913,7 +957,8 @@ export default function App() {
       savedBookings,
       savedTimelineLogs,
       calendarEventsCreated,
-      calendarSkippedOrFailed
+      calendarSkippedOrFailed,
+      timelineRevenueOnly
     };
   };
 
@@ -1127,15 +1172,16 @@ export default function App() {
   const handleClearAllBookings = async () => {
     const bookingsPath = "bookings";
     try {
-      const totalCount = bookings.length;
-      for (const b of bookings) {
+      const scheduledOnly = bookings.filter((b) => !b.timelineRevenueOnly);
+      const totalCount = scheduledOnly.length;
+      for (const b of scheduledOnly) {
         await deleteDoc(doc(db, bookingsPath, b.id));
       }
       recordAuditLog({
         action: "clear",
         entity: "booking",
         targetName: "All Scheduled Bookings",
-        summary: `Cleared ${totalCount} scheduled booking${totalCount !== 1 ? "s" : ""} from Cloud Firestore.`
+        summary: `Cleared ${totalCount} scheduled booking${totalCount !== 1 ? "s" : ""} from Live Schedule in Cloud Firestore.`
       });
       showToast("All scheduled sessions cleared from Firestore.", "info");
     } catch (err) {
@@ -1483,7 +1529,7 @@ export default function App() {
           </div>
         </nav>
 
-        {/* IMPORT RECOVERED BOOKINGS MODAL */}
+        {/* IMPORT EXCEL / BOOKINGS MODAL */}
         {isImportModalOpen && (
           <ImportBookingsModal
             onClose={() => setIsImportModalOpen(false)}
@@ -1499,7 +1545,7 @@ export default function App() {
             <BookingEntry
               onAddBooking={handleAddBooking}
               onNavigateTab={setActiveTab}
-              bookings={bookings}
+              bookings={bookings.filter((b) => !b.timelineRevenueOnly)}
               onUpdateBookingStatus={handleUpdateBookingStatus}
               onUpdateBooking={handleUpdateBooking}
               hasWorkspaceToken={hasWorkspaceToken}
@@ -1509,7 +1555,7 @@ export default function App() {
 
           {activeTab === "schedule" && (
             <DailySchedule
-              bookings={bookings}
+              bookings={bookings.filter((b) => !b.timelineRevenueOnly)}
               onUpdateBookingStatus={handleUpdateBookingStatus}
               onUpdateBooking={handleUpdateBooking}
               onDeleteBooking={handleDeleteBooking}
@@ -1540,6 +1586,7 @@ export default function App() {
               userEmail={supervisorEmail}
               onWorkspaceTokenChange={setHasWorkspaceToken}
               isDarkMode={isDarkMode}
+              onOpenImport={() => setIsImportModalOpen(true)}
             />
           )}
 

@@ -1,0 +1,8 @@
+﻿Client Name,Phone,Date,Time Slot,Session Type,Duration (Hours),Rate (₹/hr),Total (₹),Advance Paid (₹),Remaining Balance (₹),Status,Special Requests
+"trf6rfg","rfytg",2026-12-05,"2:00 PM - 4:00 PM",Jam,2,350,700,0,700,Completed,""
+"rer5","tct6f",2026-12-05,"2:00 PM - 4:00 PM",Jam,2,350,700,0,700,Up Next,""
+"Rahul Uncle","",2026-12-05,"10:00 AM - 1:00 PM",Jam,3,350,1050,1050,0,Completed,""
+"Vikas Gupta","9561055533",2026-12-05,"2:00 PM - 5:00 PM",Karaoke,3,350,1050,1050,0,Completed,""
+"Pravin","",2026-12-06,"4:00 PM - 9:00 PM",Jam,5,350,1750,0,1750,Up Next,""
+"Samarth Drummer","+91 80855 14241",2026-12-05,"5:00 PM - 7:00 PM",Jam,2,350,800,0,800,Completed,""
+"TOTAL (Weekly Active/Completed)","","","","",17,"",6050,2100,3950,"6 Sessions",""

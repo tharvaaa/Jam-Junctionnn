@@ -25,6 +25,8 @@ export interface Booking {
   reminderSent: boolean;
   createdAt: string;
   startedAt?: string;
+  /** When true, included in Timeline & Revenue Analytics only (excluded from Live Schedule & Today's Schedule) */
+  timelineRevenueOnly?: boolean;
 }
 
 export interface StudioNote {
