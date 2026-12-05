@@ -30,7 +30,6 @@ import {
   ADMIN_EMAIL,
   ALLOWED_ADMIN_EMAILS,
   onAuthStateChanged,
-  completeGoogleRedirectLogin,
   isAllowedAdminEmail,
   logoutAdmin,
   getCachedWorkspaceToken,
@@ -71,69 +70,32 @@ export default function App() {
     }, 5500);
   };
 
-  // 1. Initial Connection Test & Firebase Google Redirect + Auth Subscription
+  // 1. Initial Connection Test & Google Auth Subscription
   useEffect(() => {
-    let isMounted = true;
     testConnection();
 
-    let unsubscribeAuth: (() => void) | undefined;
-
-    const initAuthSession = async () => {
-      try {
-        const redirectResult = await completeGoogleRedirectLogin();
-        if (isMounted && redirectResult) {
-          setCurrentUser(redirectResult.user);
-          setHasWorkspaceToken(!!redirectResult.accessToken);
+    const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        if (isAllowedAdminEmail(user.email) && user.emailVerified) {
+          setCurrentUser(user);
           setAuthError(null);
-          showToast(
-            `Signed in as ${redirectResult.user.email}. Welcome to JAM JUNCTION.`,
-            "success"
-          );
-        }
-      } catch (err: unknown) {
-        if (isMounted) {
-          const firebaseErr = err as { message?: string };
+          setHasWorkspaceToken(!!getCachedWorkspaceToken());
+        } else {
+          await logoutAdmin().catch(() => {});
           setCurrentUser(null);
           setHasWorkspaceToken(false);
           setAuthError(
-            firebaseErr.message || "Google redirect authentication failed. Please try again."
+            `Access Denied: "${user.email || "This account"}" is not authorized to access JAM JUNCTION.`
           );
         }
+      } else {
+        setCurrentUser(null);
+        setHasWorkspaceToken(false);
       }
+      setAuthReady(true);
+    });
 
-      if (!isMounted) return;
-
-      unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
-        if (!isMounted) return;
-        if (user) {
-          if (isAllowedAdminEmail(user.email) && user.emailVerified) {
-            setCurrentUser(user);
-            setAuthError(null);
-            setHasWorkspaceToken(!!getCachedWorkspaceToken());
-          } else {
-            await logoutAdmin().catch(() => {});
-            setCurrentUser(null);
-            setHasWorkspaceToken(false);
-            setAuthError(
-              `Access Denied: "${user.email || "This account"}" is not authorized to access JAM JUNCTION.`
-            );
-          }
-        } else {
-          setCurrentUser(null);
-          setHasWorkspaceToken(false);
-        }
-        setAuthReady(true);
-      });
-    };
-
-    initAuthSession();
-
-    return () => {
-      isMounted = false;
-      if (unsubscribeAuth) {
-        unsubscribeAuth();
-      }
-    };
+    return () => unsubscribeAuth();
   }, []);
 
   const handleLogout = async () => {
@@ -410,7 +372,7 @@ export default function App() {
     const bookingsPath = "bookings";
     try {
       await deleteDoc(doc(db, bookingsPath, id));
-      showToast("Booking permanently removed from Cloud Firestore.", "info");
+      showToast("Booking permanently removed from studio records.", "info");
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, bookingsPath);
     }
@@ -447,7 +409,7 @@ export default function App() {
     const notesPath = "studio_notes";
     try {
       await setDoc(doc(db, notesPath, newNote.id), newNote);
-      showToast("✓ Scratchpad memo synced to Cloud Firestore.", "success");
+      showToast("✓ Scratchpad memo saved.", "success");
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, notesPath);
     }
@@ -457,7 +419,7 @@ export default function App() {
     const notesPath = "studio_notes";
     try {
       await deleteDoc(doc(db, notesPath, id));
-      showToast("Memo removed from Cloud Firestore.", "info");
+      showToast("Memo removed.", "info");
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, notesPath);
     }
@@ -467,7 +429,7 @@ export default function App() {
     const notesPath = "studio_notes";
     try {
       await setDoc(doc(db, notesPath, updatedNote.id), updatedNote);
-      showToast("Changes synced to Cloud Firestore across all devices.", "info");
+      showToast("Changes synced across all devices.", "info");
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, notesPath);
     }
@@ -508,7 +470,17 @@ export default function App() {
 
   // Guard entire application behind Google Authentication Gate
   if (!currentUser) {
-    return <LoginPage externalError={authError} />;
+    return (
+      <LoginPage
+        externalError={authError}
+        onLogin={(user, accessToken) => {
+          setCurrentUser(user);
+          setHasWorkspaceToken(!!accessToken);
+          setAuthError(null);
+          showToast(`Signed in as ${user.email}. Welcome to JAM JUNCTION.`, "success");
+        }}
+      />
+    );
   }
 
   return (

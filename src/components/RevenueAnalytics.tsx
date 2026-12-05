@@ -275,8 +275,8 @@ Supervisor / Owner: ${recipientEmail}
 ${bookingRowsText.trim() || "No bookings recorded for this period."}
 
 ============================================================
-Audit record compiled from Cloud Firestore database.
-All metrics synced with JAM JUNCTION telemetry.
+Audit record compiled from JAM JUNCTION studio database.
+All metrics synced across owner accounts.
 ============================================================
 `;
     return reportBody.trim();
@@ -305,7 +305,7 @@ All metrics synced with JAM JUNCTION telemetry.
 
     // Simulate SSL dispatch stages and save to Firestore
     setTimeout(async () => {
-      setShareProgressMsg("Connecting to Cloud Firestore mail dispatch queue...");
+      setShareProgressMsg("Connecting to studio mail dispatch queue...");
       try {
         await setDoc(doc(db, "mail", mailId), {
           to: recipientEmail,

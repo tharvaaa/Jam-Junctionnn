@@ -6,13 +6,14 @@
 import { useState } from "react";
 import { Lock, ShieldAlert, Music, ShieldCheck } from "lucide-react";
 import InteractiveBackground from "./InteractiveBackground";
-import { loginWithGoogle } from "../firebase";
+import { loginWithGoogle, User } from "../firebase";
 
 interface LoginPageProps {
+  onLogin: (user: User, accessToken: string | null) => void;
   externalError?: string | null;
 }
 
-export default function LoginPage({ externalError }: LoginPageProps) {
+export default function LoginPage({ onLogin, externalError }: LoginPageProps) {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -23,10 +24,18 @@ export default function LoginPage({ externalError }: LoginPageProps) {
     setIsLoading(true);
 
     try {
-      await loginWithGoogle();
+      const { user, accessToken } = await loginWithGoogle();
+      onLogin(user, accessToken);
     } catch (err: unknown) {
       const firebaseErr = err as { code?: string; message?: string };
-      setError(firebaseErr.message || "Google authentication redirect failed. Please try again.");
+      if (firebaseErr.code === "auth/popup-closed-by-user") {
+        setError("Sign-in window was closed before completing authentication.");
+      } else if (firebaseErr.code === "auth/cancelled-popup-request") {
+        setError("Previous sign-in request was cancelled. Please try again.");
+      } else {
+        setError(firebaseErr.message || "Google authentication failed. Please try again.");
+      }
+    } finally {
       setIsLoading(false);
     }
   };
@@ -94,7 +103,7 @@ export default function LoginPage({ externalError }: LoginPageProps) {
               {isLoading ? (
                 <>
                   <div className="h-4 w-4 border-2 border-gray-400 border-t-gray-900 rounded-full animate-spin" />
-                  <span>Redirecting to Google...</span>
+                  <span>Verifying Google Account...</span>
                 </>
               ) : (
                 <>

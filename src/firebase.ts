@@ -8,8 +8,6 @@ import {
   getAuth, 
   GoogleAuthProvider,
   signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
   signOut,
   onAuthStateChanged,
   User 
@@ -139,17 +137,10 @@ googleProvider.setCustomParameters({
   prompt: "select_account"
 });
 
-export async function loginWithGoogle(): Promise<void> {
-  await signInWithRedirect(auth, googleProvider);
-}
-
-export async function completeGoogleRedirectLogin(): Promise<{ user: User; accessToken: string | null } | null> {
-  const cred = await getRedirectResult(auth);
-  if (!cred) {
-    return null;
-  }
-
+export async function loginWithGoogle(): Promise<{ user: User; accessToken: string | null }> {
+  const cred = await signInWithPopup(auth, googleProvider);
   const email = cred.user.email;
+
   if (!isAllowedAdminEmail(email) || !cred.user.emailVerified) {
     cachedWorkspaceToken = null;
     await signOut(auth);
