@@ -5,7 +5,7 @@
 
 import { useState, useEffect } from "react";
 import { Booking } from "../types";
-import { Plus, Check, Phone, MessageSquare } from "lucide-react";
+import { Plus, Minus, Check, Phone, MessageSquare } from "lucide-react";
 
 interface LiveCountdownProps {
   booking: Booking;
@@ -55,9 +55,11 @@ export default function LiveCountdown({
 
   const cleanPhone = booking.phoneNumber ? booking.phoneNumber.replace(/[^\d+]/g, "") : "";
 
-  const handleExtend = (extraMinutes: number) => {
-    const extraHours = extraMinutes / 60;
-    const newHours = Math.round((booking.hours + extraHours) * 2) / 2;
+  const handleAdjustDuration = (deltaMinutes: number) => {
+    const deltaHours = deltaMinutes / 60;
+    const rawHours = booking.hours + deltaHours;
+    const newHours = Math.max(0.25, Math.min(24, Math.round(rawHours * 4) / 4));
+    if (newHours === booking.hours) return;
     const newTotal = Math.round(booking.finalRate * newHours);
     if (onUpdateBooking) {
       onUpdateBooking(booking.id, { hours: newHours, totalAmount: newTotal });
@@ -65,6 +67,9 @@ export default function LiveCountdown({
       onUpdateBookingStatus(booking.id, "Live Now", { hours: newHours, totalAmount: newTotal });
     }
   };
+
+  const canReduceBy = (mins: number) => Math.round((booking.hours - mins / 60) * 4) / 4 >= 0.25;
+  const canExtendBy = (mins: number) => Math.round((booking.hours + mins / 60) * 4) / 4 <= 24;
 
   const handleComplete = () => {
     if (onUpdateBookingStatus) {
@@ -75,33 +80,80 @@ export default function LiveCountdown({
   if (compact) {
     return (
       <div
-        className={`p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+        className={`p-2.5 rounded-xl border space-y-2 text-xs ${
           isOvertime
             ? "bg-rose-100/80 border-rose-300 text-rose-900"
             : "bg-white border-rose-200 text-slate-800"
         }`}
       >
-        <div className="flex items-center gap-2">
-          <span className="relative flex h-2.5 w-2.5 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
-          </span>
-          <span className="font-semibold uppercase text-[10px] tracking-wider text-rose-700">
-            {isOvertime ? "Overtime" : "Live Left"}
-          </span>
-          <span className="font-mono font-bold text-sm tracking-tight text-slate-900 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200 tabular-nums">
-            {isOvertime ? `+${formattedTime}` : formattedTime}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
+            </span>
+            <span className="font-semibold uppercase text-[10px] tracking-wider text-rose-700">
+              {isOvertime ? "Overtime" : "Live Left"}
+            </span>
+            <span className="font-mono font-bold text-sm tracking-tight text-slate-900 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200 tabular-nums">
+              {isOvertime ? `+${formattedTime}` : formattedTime}
+            </span>
+            <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+              ({booking.hours}h)
+            </span>
+          </div>
+
+          {booking.phoneNumber && (
+            <a
+              href={`tel:${cleanPhone}`}
+              className="flex items-center gap-1 font-mono text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 text-[11px] font-semibold"
+            >
+              <Phone className="h-3 w-3 text-emerald-600" />
+              <span>{booking.phoneNumber}</span>
+            </a>
+          )}
         </div>
 
-        {booking.phoneNumber && (
-          <a
-            href={`tel:${cleanPhone}`}
-            className="flex items-center gap-1 font-mono text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 text-[11px] font-semibold"
-          >
-            <Phone className="h-3 w-3 text-emerald-600" />
-            <span>{booking.phoneNumber}</span>
-          </a>
+        {(onUpdateBooking || onUpdateBookingStatus) && (
+          <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1 flex-wrap">
+              <span className="text-[10px] font-semibold text-slate-500 mr-0.5">Extend:</span>
+              {[
+                { mins: 15, label: "+15m" },
+                { mins: 30, label: "+30m" },
+                { mins: 60, label: "+1h" }
+              ].map((opt) => (
+                <button
+                  key={`compact-ext-${opt.mins}`}
+                  type="button"
+                  disabled={!canExtendBy(opt.mins)}
+                  onClick={() => handleAdjustDuration(opt.mins)}
+                  className="px-1.5 py-0.5 rounded-md bg-slate-50 hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-[11px] font-mono font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1 flex-wrap">
+              <span className="text-[10px] font-semibold text-slate-500 mr-0.5">Reduce:</span>
+              {[
+                { mins: 15, label: "-15m" },
+                { mins: 30, label: "-30m" },
+                { mins: 60, label: "-1h" }
+              ].map((opt) => (
+                <button
+                  key={`compact-red-${opt.mins}`}
+                  type="button"
+                  disabled={!canReduceBy(opt.mins)}
+                  onClick={() => handleAdjustDuration(-opt.mins)}
+                  className="px-1.5 py-0.5 rounded-md bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 text-[11px] font-mono font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
       </div>
     );
@@ -198,37 +250,76 @@ export default function LiveCountdown({
         </div>
       </div>
 
-      {/* Engineer Live Controls: Extend Duration & Settle/Complete */}
+      {/* Engineer Live Controls: Extend/Reduce Duration & Settle/Complete */}
       <div className="mt-3.5 pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-xs font-medium text-slate-500 mr-1">Extend:</span>
-          <button
-            type="button"
-            onClick={() => handleExtend(15)}
-            className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-            title="Extend booking by 15 minutes"
-          >
-            <Plus className="h-3 w-3 text-teal-600" />
-            <span>+15m</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleExtend(30)}
-            className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-            title="Extend booking by 30 minutes"
-          >
-            <Plus className="h-3 w-3 text-teal-600" />
-            <span>+30m</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleExtend(60)}
-            className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-            title="Extend booking by 1 hour"
-          >
-            <Plus className="h-3 w-3 text-teal-600" />
-            <span>+1 hr</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs font-medium text-slate-500 mr-0.5">Extend:</span>
+            <button
+              type="button"
+              disabled={!canExtendBy(15)}
+              onClick={() => handleAdjustDuration(15)}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Extend booking by 15 minutes"
+            >
+              <Plus className="h-3 w-3 text-teal-600" />
+              <span>+15m</span>
+            </button>
+            <button
+              type="button"
+              disabled={!canExtendBy(30)}
+              onClick={() => handleAdjustDuration(30)}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Extend booking by 30 minutes"
+            >
+              <Plus className="h-3 w-3 text-teal-600" />
+              <span>+30m</span>
+            </button>
+            <button
+              type="button"
+              disabled={!canExtendBy(60)}
+              onClick={() => handleAdjustDuration(60)}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Extend booking by 1 hour"
+            >
+              <Plus className="h-3 w-3 text-teal-600" />
+              <span>+1 hr</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs font-medium text-slate-500 mr-0.5">Reduce:</span>
+            <button
+              type="button"
+              disabled={!canReduceBy(15)}
+              onClick={() => handleAdjustDuration(-15)}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Reduce booking by 15 minutes"
+            >
+              <Minus className="h-3 w-3 text-amber-600" />
+              <span>-15m</span>
+            </button>
+            <button
+              type="button"
+              disabled={!canReduceBy(30)}
+              onClick={() => handleAdjustDuration(-30)}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Reduce booking by 30 minutes"
+            >
+              <Minus className="h-3 w-3 text-amber-600" />
+              <span>-30m</span>
+            </button>
+            <button
+              type="button"
+              disabled={!canReduceBy(60)}
+              onClick={() => handleAdjustDuration(-60)}
+              className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Reduce booking by 1 hour"
+            >
+              <Minus className="h-3 w-3 text-amber-600" />
+              <span>-1 hr</span>
+            </button>
+          </div>
         </div>
 
         {onUpdateBookingStatus && (

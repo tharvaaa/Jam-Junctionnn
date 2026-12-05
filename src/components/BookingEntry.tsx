@@ -91,6 +91,7 @@ export default function BookingEntry({
 
   const [sessionType, setSessionType] = useState<BookingType>("Jam");
   const [hourlyRate, setHourlyRate] = useState<number>(350);
+  const [advancePaid, setAdvancePaid] = useState<number>(0);
 
   // Confirmation dialog state before sending Gmail & creating Calendar event
   const [pendingBooking, setPendingBooking] = useState<Booking | null>(null);
@@ -111,6 +112,8 @@ export default function BookingEntry({
 
   const finalRate = hourlyRate;
   const totalAmount = Math.round(finalRate * hours);
+  const safeAdvancePaid = Math.max(0, advancePaid);
+  const remainingAmount = Math.max(0, totalAmount - safeAdvancePaid);
 
   const handleStartTimeChange = (newStart: string) => {
     setStartTime(newStart);
@@ -158,6 +161,7 @@ export default function BookingEntry({
       finalRate,
       hours,
       totalAmount,
+      advancePaid: safeAdvancePaid,
       status: "Up Next",
       equipment: [],
       customRequests: "",
@@ -189,6 +193,7 @@ export default function BookingEntry({
       setPendingBooking(null);
       setClientName("");
       setPhoneNumber("");
+      setAdvancePaid(0);
 
       setTimeout(() => {
         setSubmitSuccess(false);
@@ -262,11 +267,31 @@ export default function BookingEntry({
                   {pendingBooking.type} ({pendingBooking.hours}h @ ₹{pendingBooking.finalRate}/hr)
                 </span>
               </div>
-              <div className="flex justify-between items-baseline pt-2 border-t border-slate-200">
-                <span className="text-slate-700 font-bold">Total Bill</span>
-                <span className="text-teal-700 font-mono font-extrabold text-base tabular-nums">
-                  ₹{pendingBooking.totalAmount.toLocaleString()}
-                </span>
+              <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                <div className="flex justify-between items-baseline">
+                  <span className="text-slate-600 font-semibold">Total Amount</span>
+                  <span className="text-slate-900 font-mono font-bold text-sm tabular-nums">
+                    ₹{pendingBooking.totalAmount.toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex justify-between items-baseline">
+                  <span className="text-slate-600 font-medium">Advance Paid</span>
+                  <span
+                    className={`font-mono font-bold text-sm tabular-nums ${
+                      (pendingBooking.advancePaid || 0) > 0 ? "text-emerald-700" : "text-slate-400"
+                    }`}
+                  >
+                    {(pendingBooking.advancePaid || 0) > 0
+                      ? `- ₹${(pendingBooking.advancePaid || 0).toLocaleString()}`
+                      : "₹0 (None)"}
+                  </span>
+                </div>
+                <div className="flex justify-between items-baseline pt-1.5 border-t border-slate-200/80">
+                  <span className="text-slate-800 font-bold">Remaining to Collect</span>
+                  <span className="text-teal-700 font-mono font-extrabold text-base tabular-nums">
+                    ₹{Math.max(0, pendingBooking.totalAmount - (pendingBooking.advancePaid || 0)).toLocaleString()}
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -473,59 +498,116 @@ export default function BookingEntry({
             />
           </div>
 
-          {/* ROW 4: HOURLY RATE + PRESETS */}
-          <div className="flex flex-col sm:flex-row sm:items-end gap-3 justify-between">
-            <div className="sm:w-44 shrink-0">
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Hourly Rate (₹/hr)
-              </label>
-              <div className="relative">
-                <IndianRupee className="absolute left-3 top-2.5 h-4 w-4 text-teal-600 pointer-events-none" />
-                <input
-                  type="number"
-                  min={0}
-                  step={25}
-                  value={hourlyRate === 0 ? "" : hourlyRate}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value);
-                    setHourlyRate(isNaN(val) ? 0 : Math.max(0, val));
-                  }}
-                  className="w-full pl-8 pr-11 py-2 rounded-xl text-sm font-mono font-bold input-interactive focus:outline-none tabular-nums"
-                  placeholder="Price"
-                />
-                <span className="absolute right-3 top-2.5 text-[11px] font-mono text-slate-500 pointer-events-none">
-                  ₹/hr
-                </span>
+          {/* ROW 4: HOURLY RATE & MANUAL ADVANCE PAID */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+            <div className="space-y-2">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Hourly Rate (₹/hr)
+                </label>
+                <div className="relative">
+                  <IndianRupee className="absolute left-3 top-2.5 h-4 w-4 text-teal-600 pointer-events-none" />
+                  <input
+                    type="number"
+                    min={0}
+                    step={25}
+                    value={hourlyRate === 0 ? "" : hourlyRate}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      setHourlyRate(isNaN(val) ? 0 : Math.max(0, val));
+                    }}
+                    className="w-full pl-8 pr-11 py-2 rounded-xl text-sm font-mono font-bold input-interactive focus:outline-none tabular-nums"
+                    placeholder="Price"
+                  />
+                  <span className="absolute right-3 top-2.5 text-[11px] font-mono text-slate-500 pointer-events-none">
+                    ₹/hr
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {[300, 350, 400, 500, 600, 800].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => setHourlyRate(amt)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold border cursor-pointer transition-colors ${
+                      hourlyRate === amt
+                        ? "bg-teal-600 border-teal-600 text-white shadow-xs"
+                        : "bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300"
+                    }`}
+                  >
+                    ₹{amt}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {[300, 350, 400, 500, 600, 800].map((amt) => (
-                <button
-                  key={amt}
-                  type="button"
-                  onClick={() => setHourlyRate(amt)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold border cursor-pointer transition-colors ${
-                    hourlyRate === amt
-                      ? "bg-teal-600 border-teal-600 text-white shadow-xs"
-                      : "bg-white border-slate-200 text-slate-600 hover:text-slate-900 hover:border-slate-300"
+            <div className="space-y-2">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Advance Paid (₹)
+                  </label>
+                  {safeAdvancePaid > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAdvancePaid(0)}
+                      className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer transition-colors"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <IndianRupee className="absolute left-3 top-2.5 h-4 w-4 text-emerald-600 pointer-events-none" />
+                  <input
+                    type="number"
+                    min={0}
+                    step={50}
+                    value={advancePaid === 0 ? "" : advancePaid}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      setAdvancePaid(isNaN(val) ? 0 : Math.max(0, val));
+                    }}
+                    className="w-full pl-8 pr-16 py-2 rounded-xl text-sm font-mono font-bold input-interactive focus:outline-none tabular-nums"
+                    placeholder="0 (Optional)"
+                  />
+                  <span className="absolute right-3 top-2.5 text-[11px] font-mono text-emerald-700 font-medium pointer-events-none">
+                    Advance
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-mono tabular-nums">
+                <span className="font-sans text-slate-500 font-medium">Remaining to collect</span>
+                <span
+                  className={`font-bold ${
+                    remainingAmount === 0 && totalAmount > 0 ? "text-emerald-700" : "text-slate-800"
                   }`}
                 >
-                  ₹{amt}
-                </button>
-              ))}
+                  ₹{remainingAmount.toLocaleString()}
+                </span>
+              </div>
             </div>
           </div>
 
           {/* ROW 5: TOTAL BILL & CONFIRM BOOKING BUTTON */}
           <div className="p-4 rounded-xl bg-teal-50/70 border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-left">
+            <div className="text-left space-y-1">
               <span className="text-xs font-medium text-slate-600 block">
                 Total ({hours}h @ ₹{finalRate}/hr)
               </span>
-              <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-mono tabular-nums tracking-tight">
-                ₹{totalAmount.toLocaleString()}
-              </span>
+              <div className="flex items-baseline gap-2.5 flex-wrap">
+                <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-mono tabular-nums tracking-tight">
+                  ₹{totalAmount.toLocaleString()}
+                </span>
+                {safeAdvancePaid > 0 && (
+                  <span className="text-xs font-mono font-semibold text-emerald-700 bg-white/90 border border-emerald-200 px-2 py-0.5 rounded-md tabular-nums">
+                    Adv ₹{safeAdvancePaid.toLocaleString()} &bull; Bal ₹{remainingAmount.toLocaleString()}
+                  </span>
+                )}
+              </div>
             </div>
 
             <button
@@ -678,6 +760,17 @@ export default function BookingEntry({
                         </span>
                         <span className="text-slate-300">&bull;</span>
                         <span className="text-slate-900 font-semibold">₹{b.totalAmount}</span>
+                        {(b.advancePaid || 0) > 0 && (
+                          <>
+                            <span className="text-slate-300">&bull;</span>
+                            <span className="text-emerald-700 font-semibold">
+                              Adv ₹{b.advancePaid}
+                              {b.status !== "Completed" && b.status !== "Cancelled"
+                                ? ` · Bal ₹${Math.max(0, b.totalAmount - (b.advancePaid || 0))}`
+                                : ""}
+                            </span>
+                          </>
+                        )}
                         {b.phoneNumber && (
                           <>
                             <span className="text-slate-300">&bull;</span>

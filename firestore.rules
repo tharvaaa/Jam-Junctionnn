@@ -39,7 +39,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'clientName', 'phoneNumber', 'date', 'timeSlot', 'type',
           'defaultRate', 'overrideRate', 'finalRate', 'hours', 'totalAmount',
-          'status', 'equipment', 'customRequests', 'reminderSent',
+          'advancePaid', 'status', 'equipment', 'customRequests', 'reminderSent',
           'createdAt', 'startedAt'
         ])
         && data.id is string && data.id.size() > 0 && data.id.size() <= 128
@@ -47,6 +47,7 @@ service cloud.firestore {
         && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 30))
         && (!('startedAt' in data) || (data.startedAt is string && data.startedAt.size() <= 50))
         && (!('overrideRate' in data) || data.overrideRate == null || (data.overrideRate is number && data.overrideRate >= 0))
+        && (!('advancePaid' in data) || data.advancePaid == null || (data.advancePaid is number && data.advancePaid >= 0))
         && (!('equipment' in data) || (data.equipment is list && data.equipment.size() <= 25))
         && (!('customRequests' in data) || (data.customRequests is string && data.customRequests.size() <= 1000))
         && (!('reminderSent' in data) || data.reminderSent is bool)
@@ -118,7 +119,7 @@ service cloud.firestore {
         && isValidBooking(incoming())
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startedAt', 'hours', 'totalAmount']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startedAt', 'hours', 'totalAmount', 'advancePaid']);
       allow delete: if isAuthorizedAdmin() && isValidId(bookingId);
     }
 

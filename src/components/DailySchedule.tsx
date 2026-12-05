@@ -483,6 +483,18 @@ export default function DailySchedule({
                       <span className="text-[11px] text-slate-500 font-mono block tabular-nums">
                         ₹{booking.finalRate}/hr &times; {booking.hours}h
                       </span>
+                      {(booking.advancePaid || 0) > 0 && (
+                        <div className="mt-1 inline-flex flex-wrap items-center md:justify-end gap-1.5 text-[11px] font-mono tabular-nums">
+                          <span className="text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
+                            Adv ₹{(booking.advancePaid || 0).toLocaleString()}
+                          </span>
+                          {booking.status !== "Completed" && booking.status !== "Cancelled" && (
+                            <span className="text-amber-800 font-semibold bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md">
+                              Bal ₹{Math.max(0, booking.totalAmount - (booking.advancePaid || 0)).toLocaleString()}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* Status update selector & Trash */}

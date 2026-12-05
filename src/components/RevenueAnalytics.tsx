@@ -112,6 +112,33 @@ export default function RevenueAnalytics({
       .reduce((sum, b) => sum + b.hours, 0);
   }, [monthBookings]);
 
+  const totalAdvancePaid = useMemo(() => {
+    return monthBookings.reduce((sum, b) => {
+      if (b.status === "Cancelled") return sum;
+      return sum + Math.max(0, b.advancePaid || 0);
+    }, 0);
+  }, [monthBookings]);
+
+  const advanceBookingsCount = useMemo(() => {
+    return monthBookings.filter((b) => b.status !== "Cancelled" && (b.advancePaid || 0) > 0).length;
+  }, [monthBookings]);
+
+  const totalRemainingBalance = useMemo(() => {
+    return monthBookings.reduce((sum, b) => {
+      if (b.status === "Cancelled") return sum;
+      const adv = Math.max(0, b.advancePaid || 0);
+      return sum + Math.max(0, b.totalAmount - adv);
+    }, 0);
+  }, [monthBookings]);
+
+  const pendingToCollect = useMemo(() => {
+    return monthBookings.reduce((sum, b) => {
+      if (b.status === "Cancelled" || b.status === "Completed") return sum;
+      const adv = Math.max(0, b.advancePaid || 0);
+      return sum + Math.max(0, b.totalAmount - adv);
+    }, 0);
+  }, [monthBookings]);
+
   const avgHourlyRate = totalHours > 0 ? Math.round(totalRevenue / totalHours) : 0;
 
   // Compute Daily Income array for the entire month (1 to daysInMonth)
@@ -246,11 +273,13 @@ export default function RevenueAnalytics({
 
     let bookingRowsText = "";
     sortedBookings.forEach((b, index) => {
+      const adv = Math.max(0, b.advancePaid || 0);
+      const rem = Math.max(0, b.totalAmount - adv);
       bookingRowsText += `
 ${index + 1}. ${b.clientName} [${b.type}]
    • Date: ${b.date} | Time: ${b.timeSlot}
    • Duration: ${b.hours} hrs @ ₹${b.finalRate}/hr
-   • Total Amount: ₹${b.totalAmount}
+   • Total Amount: ₹${b.totalAmount} | Advance Paid: ₹${adv} | Remaining: ₹${rem}
    • Status: ${b.status}
    • Contact: ${b.phoneNumber || "None provided"}
    • Requests: ${b.customRequests || "None"}
@@ -269,6 +298,8 @@ Recipients: ${recipientEmail}
 1. CONSOLIDATED FINANCIAL SUMMARY:
 ------------------------------------------------------------
 • Total Monthly Revenue: ₹${totalRevenue.toLocaleString()}
+• Total Advance Paid: ₹${totalAdvancePaid.toLocaleString()} (${advanceBookingsCount} session${advanceBookingsCount !== 1 ? "s" : ""})
+• Total Remaining Balance: ₹${totalRemainingBalance.toLocaleString()} (Pending on active/upcoming: ₹${pendingToCollect.toLocaleString()})
 • Total Completed/Active Sessions: ${totalSessions}
 • Total Studio Soundcheck Hours: ${totalHours} hrs
 • Average Hourly Studio Yield: ₹${avgHourlyRate}/hr
@@ -369,41 +400,66 @@ All metrics synced across authorized studio accounts.
     setTimeout(() => setIsCopied(false), 2500);
   };
 
-  // Download CSV report
+  // Download CSV / Excel-ready report with Advance Paid & Remaining Balance calculations
   const handleDownloadCSV = () => {
     const headers = [
       "Client Name",
+      "Phone",
       "Date",
       "Time Slot",
       "Session Type",
       "Duration (Hours)",
       "Rate (₹/hr)",
       "Total (₹)",
+      "Advance Paid (₹)",
+      "Remaining Balance (₹)",
       "Status",
       "Special Requests"
     ];
-    const rows = monthBookings.map((b) => [
-      `"${b.clientName.replace(/"/g, '""')}"`,
-      b.date,
-      `"${b.timeSlot}"`,
-      b.type,
-      b.hours,
-      b.finalRate,
-      b.totalAmount,
-      b.status,
-      `"${(b.customRequests || "").replace(/"/g, '""')}"`
-    ]);
+    const rows = monthBookings.map((b) => {
+      const advance = Math.max(0, b.advancePaid || 0);
+      const remaining = b.status === "Cancelled" ? 0 : Math.max(0, b.totalAmount - advance);
+      return [
+        `"${b.clientName.replace(/"/g, '""')}"`,
+        `"${(b.phoneNumber || "").replace(/"/g, '""')}"`,
+        b.date,
+        `"${b.timeSlot}"`,
+        b.type,
+        b.hours,
+        b.finalRate,
+        b.totalAmount,
+        advance,
+        remaining,
+        b.status,
+        `"${(b.customRequests || "").replace(/"/g, '""')}"`
+      ];
+    });
 
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
+    const summaryRow = [
+      `"TOTAL (Active/Completed)"`,
+      `""`,
+      `""`,
+      `""`,
+      `""`,
+      totalHours,
+      `""`,
+      totalRevenue,
+      totalAdvancePaid,
+      totalRemainingBalance,
+      `"${totalSessions} Sessions"`,
+      `""`
+    ];
+
+    const csvString = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(",")), summaryRow.join(",")].join("\n");
+    const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", url);
     link.setAttribute("download", `THE_JAM_JUNCTION_Report_${selectedMonth}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   // Light-Theme Recharts Tooltip
@@ -620,11 +676,23 @@ All metrics synced across authorized studio accounts.
             </div>
 
             {/* Quick Metrics Summary Preview */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 font-mono text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200 font-mono text-xs">
               <div>
                 <span className="text-[11px] font-sans text-slate-500 block">Total Revenue</span>
                 <span className="text-base font-bold text-teal-700 mt-0.5 block tabular-nums">
                   ₹{totalRevenue.toLocaleString()}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] font-sans text-slate-500 block">Advance Paid</span>
+                <span className="text-base font-bold text-emerald-700 mt-0.5 block tabular-nums">
+                  ₹{totalAdvancePaid.toLocaleString()}
+                </span>
+              </div>
+              <div>
+                <span className="text-[11px] font-sans text-slate-500 block">Remaining Balance</span>
+                <span className="text-base font-bold text-amber-700 mt-0.5 block tabular-nums">
+                  ₹{totalRemainingBalance.toLocaleString()}
                 </span>
               </div>
               <div>
@@ -1013,6 +1081,45 @@ All metrics synced across authorized studio accounts.
             </div>
           </div>
 
+          {/* ADVANCE & BALANCE TRACKING STRIP */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="bg-white border border-emerald-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+              <span className="text-xs font-semibold text-emerald-700">Advance Paid</span>
+              <div className="mt-1.5">
+                <span className="text-xl font-extrabold text-emerald-700 font-mono tabular-nums block">
+                  ₹{totalAdvancePaid.toLocaleString()}
+                </span>
+                <span className="text-[11px] text-slate-500 block mt-1">
+                  {advanceBookingsCount} session{advanceBookingsCount !== 1 ? "s" : ""} with advance
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+              <span className="text-xs font-semibold text-slate-600">Balance After Advance</span>
+              <div className="mt-1.5">
+                <span className="text-xl font-extrabold text-slate-900 font-mono tabular-nums block">
+                  ₹{totalRemainingBalance.toLocaleString()}
+                </span>
+                <span className="text-[11px] text-slate-500 block mt-1">
+                  Total less advance received
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-white border border-amber-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+              <span className="text-xs font-semibold text-amber-800">Pending to Collect</span>
+              <div className="mt-1.5">
+                <span className="text-xl font-extrabold text-amber-700 font-mono tabular-nums block">
+                  ₹{pendingToCollect.toLocaleString()}
+                </span>
+                <span className="text-[11px] text-slate-500 block mt-1">
+                  Upcoming &amp; live sessions
+                </span>
+              </div>
+            </div>
+          </div>
+
           {/* DONUT SUMMARY & SPLIT METRICS */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm flex flex-col md:flex-row items-center gap-6 justify-between">
             <div className="space-y-3.5 w-full md:max-w-xs">
@@ -1214,15 +1321,20 @@ All metrics synced across authorized studio accounts.
                         key={b.id}
                         className="flex justify-between items-center text-[11px] py-1 border-b border-slate-200/70 gap-2"
                       >
-                        <span className="truncate max-w-36 text-slate-900 font-sans font-semibold">
+                        <span className="truncate max-w-32 text-slate-900 font-sans font-semibold">
                           {b.clientName}
                         </span>
                         <span className="text-slate-500 shrink-0">
                           {b.date.slice(5)} &bull; {b.hours}h
                         </span>
-                        <span className="text-emerald-700 font-bold shrink-0 tabular-nums">
-                          ₹{b.totalAmount}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                          {(b.advancePaid || 0) > 0 && (
+                            <span className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded font-semibold">
+                              Adv ₹{b.advancePaid}
+                            </span>
+                          )}
+                          <span className="text-slate-900 font-bold">₹{b.totalAmount}</span>
+                        </div>
                       </div>
                     ))
                   )}

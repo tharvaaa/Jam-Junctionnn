@@ -16,6 +16,7 @@
         "finalRate": { "type": "number", "description": "Final rate per hour" },
         "hours": { "type": "number", "description": "Duration in hours" },
         "totalAmount": { "type": "number", "description": "Total amount in INR" },
+        "advancePaid": { "type": "number", "description": "Advance payment received in INR" },
         "status": { "type": "string", "description": "Booking status", "enum": ["Up Next", "Live Now", "Completed", "Cancelled"] },
         "equipment": { "type": "array", "description": "List of selected equipment" },
         "customRequests": { "type": "string", "description": "Client requests or gear notes", "maxLength": 1000 },

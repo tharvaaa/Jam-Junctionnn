@@ -199,10 +199,7 @@ export default function App() {
         setBookings(readLocalCache<Booking[]>(LOCAL_BACKUP_KEYS.bookings, []));
         setNotes(readLocalCache<StudioNote[]>(LOCAL_BACKUP_KEYS.notes, []));
         setEmailLogs(readLocalCache<EmailLog[]>(LOCAL_BACKUP_KEYS.mail, []));
-        showToast(
-          result.firebaseNotice || `Signed in as ${result.email} with Gmail & Google Calendar sync active.`,
-          "info"
-        );
+        showToast(`Signed in as ${result.email}. Gmail & Google Calendar sync active.`, "success");
       } else {
         showToast(`Signed in as ${result.email}. Gmail, Google Calendar & Cloud Firestore synced.`, "success");
       }
@@ -366,6 +363,9 @@ export default function App() {
 
       setBookings((prev) => [newBooking, ...prev.filter((b) => b.id !== newBooking.id)]);
 
+      const safeAdvancePaid = Math.max(0, newBooking.advancePaid || 0);
+      const remainingToCollect = Math.max(0, newBooking.totalAmount - safeAdvancePaid);
+
       const bookingPayload: Record<string, unknown> = {
         id: newBooking.id.slice(0, 128),
         clientName: newBooking.clientName.slice(0, 150),
@@ -377,6 +377,7 @@ export default function App() {
         finalRate: newBooking.finalRate,
         hours: newBooking.hours,
         totalAmount: newBooking.totalAmount,
+        advancePaid: safeAdvancePaid,
         status: newBooking.status,
         equipment: (newBooking.equipment || []).slice(0, 25),
         customRequests: (newBooking.customRequests || "").slice(0, 1000),
@@ -419,7 +420,7 @@ export default function App() {
         adminAlertTo: supervisorEmail.slice(0, 200),
         clientName: newBooking.clientName.slice(0, 150),
         subject: `🎸 ${newBooking.clientName} — Booking Confirmed (${newBooking.type}, ${newBooking.timeSlot}, ${newBooking.hours} hrs @ ₹${newBooking.finalRate}/hr)`.slice(0, 300),
-        body: `Booking Confirmed — JAM JUNCTION\n\nClient / Band Name: ${newBooking.clientName}\n${newBooking.phoneNumber ? `📞 Contact Phone: ${newBooking.phoneNumber}\n` : ""}📅 Date: ${newBooking.date}\n🕒 Slot: ${newBooking.timeSlot}\n⏱️ Duration: ${newBooking.hours} Hour${newBooking.hours !== 1 ? "s" : ""}\n🎸 Session Type: ${newBooking.type} Session (@ ₹${newBooking.finalRate}/hr)\n🎧 Total Bill: ₹${newBooking.totalAmount}\n\nRecipients: ${recipientsStr}\n${syncStatusNotes}`.slice(0, 24900),
+        body: `Booking Confirmed — JAM JUNCTION\n\nClient / Band Name: ${newBooking.clientName}\n${newBooking.phoneNumber ? `📞 Contact Phone: ${newBooking.phoneNumber}\n` : ""}📅 Date: ${newBooking.date}\n🕒 Slot: ${newBooking.timeSlot}\n⏱️ Duration: ${newBooking.hours} Hour${newBooking.hours !== 1 ? "s" : ""}\n🎸 Session Type: ${newBooking.type} Session (@ ₹${newBooking.finalRate}/hr)\n🎧 Total Bill: ₹${newBooking.totalAmount.toLocaleString()}\n💳 Advance Paid: ₹${safeAdvancePaid.toLocaleString()}\n💰 Remaining to Collect: ₹${remainingToCollect.toLocaleString()}\n\nRecipients: ${recipientsStr}\n${syncStatusNotes}`.slice(0, 24900),
         bookingId: newBooking.id.slice(0, 128),
         hours: newBooking.hours,
         totalAmount: newBooking.totalAmount,

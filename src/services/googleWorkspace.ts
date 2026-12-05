@@ -154,6 +154,8 @@ export async function sendBookingViaGmail(
   booking: Booking,
   accessToken: string
 ): Promise<void> {
+  const advancePaid = Math.max(0, booking.advancePaid || 0);
+  const remainingAmount = Math.max(0, booking.totalAmount - advancePaid);
   const subjectText = `JAM JUNCTION Booking: ${booking.clientName} (${booking.date}, ${booking.timeSlot})`;
   const bodyLines = [
     `New Studio Booking Confirmed — JAM JUNCTION`,
@@ -166,6 +168,8 @@ export async function sendBookingViaGmail(
     `Session Mode: ${booking.type}`,
     `Hourly Rate: ₹${booking.finalRate}/hr`,
     `Total Amount: ₹${booking.totalAmount.toLocaleString()}`,
+    `Advance Paid: ₹${advancePaid.toLocaleString()}`,
+    `Remaining to Collect: ₹${remainingAmount.toLocaleString()}`,
     ``,
     `Synced to all authorized studio accounts (${ALLOWED_ADMIN_EMAILS.join(", ")}) and Google Calendar.`
   ];
@@ -183,6 +187,8 @@ export async function createBookingCalendarEvent(
   accessToken: string
 ): Promise<{ htmlLink?: string }> {
   const { startDateTime, endDateTime, timeZone } = buildBookingStartEndISO(booking);
+  const advancePaid = Math.max(0, booking.advancePaid || 0);
+  const remainingAmount = Math.max(0, booking.totalAmount - advancePaid);
 
   const eventPayload = {
     summary: `JAM JUNCTION: ${booking.clientName} (${booking.type})`,
@@ -194,6 +200,8 @@ export async function createBookingCalendarEvent(
       `Time Slot: ${booking.timeSlot} (${booking.hours} hrs)`,
       `Rate: ₹${booking.finalRate}/hr`,
       `Total Bill: ₹${booking.totalAmount.toLocaleString()}`,
+      `Advance Paid: ₹${advancePaid.toLocaleString()}`,
+      `Remaining to Collect: ₹${remainingAmount.toLocaleString()}`,
       `Studio Owners: ${ALLOWED_ADMIN_EMAILS.join(", ")}`
     ].join("\n"),
     start: {

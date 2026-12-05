@@ -18,6 +18,7 @@ export interface Booking {
   finalRate: number; // Adjusted price per hour
   hours: number; // Booking duration in hours
   totalAmount: number; // finalRate * hours
+  advancePaid?: number; // Manual advance payment received in INR
   status: BookingStatus;
   equipment: string[];
   customRequests: string;
