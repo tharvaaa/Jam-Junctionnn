@@ -49,16 +49,16 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
       }
 
       return (
-        <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex items-center justify-center p-4 font-sans">
-          <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200 p-6 space-y-4 shadow-lg">
-            <h2 className="text-lg font-bold text-slate-900">JAM JUNCTION encountered an error</h2>
-            <p className="text-xs font-mono text-rose-800 bg-rose-50 border border-rose-200 rounded-xl p-3 break-words">
+        <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-[#0F172A] dark:text-[#F8FAFC] flex items-center justify-center p-4 font-sans">
+          <div className="max-w-md w-full rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 shadow-lg">
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">JAM JUNCTION encountered an error</h2>
+            <p className="text-xs font-mono text-rose-800 dark:text-rose-200 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-xl p-3 break-words">
               {displayMessage}
             </p>
             <button
               type="button"
               onClick={this.handleReload}
-              className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+              className="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400 text-white dark:text-slate-950 text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
             >
               Reload Dashboard
             </button>

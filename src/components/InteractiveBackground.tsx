@@ -11,11 +11,18 @@ interface AmbientOrb {
   radius: number;
   vx: number;
   vy: number;
-  color: string;
+  lightColor: string;
+  darkColor: string;
 }
 
-export default function InteractiveBackground() {
+interface InteractiveBackgroundProps {
+  isDark?: boolean;
+}
+
+export default function InteractiveBackground({ isDark = false }: InteractiveBackgroundProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isDarkRef = useRef(isDark);
+  isDarkRef.current = isDark;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -40,7 +47,8 @@ export default function InteractiveBackground() {
           radius: baseRadius * 0.42,
           vx: 0.14,
           vy: 0.1,
-          color: "rgba(13, 148, 136, 0.055)" // Soft sage-teal wash
+          lightColor: "rgba(13, 148, 136, 0.055)",
+          darkColor: "rgba(20, 184, 166, 0.11)"
         },
         {
           x: canvas.width * 0.86,
@@ -48,7 +56,8 @@ export default function InteractiveBackground() {
           radius: baseRadius * 0.45,
           vx: -0.12,
           vy: 0.12,
-          color: "rgba(79, 70, 229, 0.04)" // Subtle soft indigo wash
+          lightColor: "rgba(79, 70, 229, 0.04)",
+          darkColor: "rgba(99, 102, 241, 0.09)"
         },
         {
           x: canvas.width * 0.52,
@@ -56,14 +65,16 @@ export default function InteractiveBackground() {
           radius: baseRadius * 0.48,
           vx: 0.1,
           vy: -0.1,
-          color: "rgba(14, 165, 233, 0.035)" // Gentle sky wash
+          lightColor: "rgba(14, 165, 233, 0.035)",
+          darkColor: "rgba(14, 165, 233, 0.07)"
         }
       ];
     };
 
     const drawFrame = () => {
+      const dark = isDarkRef.current;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "#F8FAFC";
+      ctx.fillStyle = dark ? "#0B1120" : "#F8FAFC";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       orbs.forEach((o) => {
@@ -75,8 +86,8 @@ export default function InteractiveBackground() {
         }
 
         const gradient = ctx.createRadialGradient(o.x, o.y, 0, o.x, o.y, o.radius);
-        gradient.addColorStop(0, o.color);
-        gradient.addColorStop(1, "rgba(248, 250, 252, 0)");
+        gradient.addColorStop(0, dark ? o.darkColor : o.lightColor);
+        gradient.addColorStop(1, dark ? "rgba(11, 17, 32, 0)" : "rgba(248, 250, 252, 0)");
 
         ctx.fillStyle = gradient;
         ctx.beginPath();
@@ -113,7 +124,7 @@ export default function InteractiveBackground() {
       window.removeEventListener("resize", handleResize);
       if (animationFrameId) cancelAnimationFrame(animationFrameId);
     };
-  }, []);
+  }, [isDark]);
 
   return (
     <canvas

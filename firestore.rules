@@ -119,7 +119,11 @@ service cloud.firestore {
         && isValidBooking(incoming())
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'startedAt', 'hours', 'totalAmount', 'advancePaid']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clientName', 'phoneNumber', 'date', 'timeSlot', 'type',
+          'defaultRate', 'overrideRate', 'finalRate', 'hours',
+          'totalAmount', 'advancePaid', 'status', 'customRequests', 'startedAt'
+        ]);
       allow delete: if isAuthorizedAdmin() && isValidId(bookingId);
     }
 

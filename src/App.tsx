@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Booking, StudioNote, EmailLog, BookingStatus } from "./types";
 import InteractiveBackground from "./components/InteractiveBackground";
 import BookingEntry, { BookingSyncOptions } from "./components/BookingEntry";
@@ -20,13 +20,15 @@ import {
   testConnection,
   collection,
   doc,
-  setDoc,
+  addDoc,
   updateDoc,
   deleteDoc,
   onSnapshot,
   query,
   limit,
-  handleFirestoreError,
+  serverTimestamp,
+  normalizeTimestamp,
+  logFirestoreError,
   OperationType,
   ADMIN_EMAIL,
   ALLOWED_ADMIN_EMAILS,
@@ -48,7 +50,9 @@ import {
   Mail,
   RefreshCw,
   LogOut,
-  Disc3
+  Disc3,
+  Sun,
+  Moon
 } from "lucide-react";
 
 function getLegalPageFromLocation(): "privacy" | "terms" | null {
@@ -64,29 +68,9 @@ function getLegalPageFromLocation(): "privacy" | "terms" | null {
   return null;
 }
 
-const LOCAL_BACKUP_KEYS = {
-  bookings: "jam_junction_bookings_cache",
-  notes: "jam_junction_notes_cache",
-  mail: "jam_junction_mail_cache"
-} as const;
-
-function readLocalCache<T>(key: string, fallback: T): T {
-  if (typeof window === "undefined") return fallback;
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeLocalCache<T>(key: string, value: T): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore storage quota errors
-  }
+function getSystemPrefersDark(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return false;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
 type AppTabId = "entry" | "schedule" | "timeline" | "revenue" | "notes";
@@ -102,7 +86,35 @@ export default function App() {
     }
   };
 
-  // App persistent state synced via Cloud Firestore for authorized studio accounts
+  // System-aware Dark Mode (matches OS theme automatically on open; manual toggle overrides for session)
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => getSystemPrefersDark());
+  const manualThemeOverrideRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.classList.toggle("dark", isDarkMode);
+      document.documentElement.style.colorScheme = isDarkMode ? "dark" : "light";
+    }
+  }, [isDarkMode]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const handleSystemChange = (event: MediaQueryListEvent) => {
+      if (!manualThemeOverrideRef.current) {
+        setIsDarkMode(event.matches);
+      }
+    };
+    mediaQuery.addEventListener("change", handleSystemChange);
+    return () => mediaQuery.removeEventListener("change", handleSystemChange);
+  }, []);
+
+  const handleToggleDarkMode = () => {
+    manualThemeOverrideRef.current = true;
+    setIsDarkMode((prev) => !prev);
+  };
+
+  // Cloud Firestore real-time state (single source of truth — zero localStorage fallback)
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [notes, setNotes] = useState<StudioNote[]>([]);
   const [emailLogs, setEmailLogs] = useState<EmailLog[]>([]);
@@ -123,6 +135,7 @@ export default function App() {
 
   // Toast notification feedback
   const [activeToast, setActiveToast] = useState<{ id: string; message: string; type: "success" | "info" } | null>(null);
+  const firestoreNoticeShownRef = useRef(false);
 
   const showToast = (message: string, type: "success" | "info" = "success") => {
     const id = Math.random().toString();
@@ -132,21 +145,23 @@ export default function App() {
     }, 5500);
   };
 
-  // Keep local backup updated when authenticated
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    writeLocalCache(LOCAL_BACKUP_KEYS.bookings, bookings);
-  }, [bookings, isAuthenticated]);
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    writeLocalCache(LOCAL_BACKUP_KEYS.notes, notes);
-  }, [notes, isAuthenticated]);
-
-  useEffect(() => {
-    if (!isAuthenticated) return;
-    writeLocalCache(LOCAL_BACKUP_KEYS.mail, emailLogs);
-  }, [emailLogs, isAuthenticated]);
+  const reportFirestoreError = (err: unknown, op: OperationType, path: string, fallbackMsg: string) => {
+    const info = logFirestoreError(err, op, path);
+    const isPerm =
+      info.error.toLowerCase().includes("permission") ||
+      info.error.toLowerCase().includes("insufficient");
+    if (isPerm) {
+      if (!firestoreNoticeShownRef.current || op !== OperationType.LIST) {
+        firestoreNoticeShownRef.current = true;
+        showToast(
+          "Firestore permissions blocked this action on jam-junction-a1a99. Please allow authorized studio emails in Firestore Rules.",
+          "info"
+        );
+      }
+      return;
+    }
+    showToast(fallbackMsg, "info");
+  };
 
   // 1. Firebase Auth & Google Workspace Listener + Popstate Handler
   useEffect(() => {
@@ -189,20 +204,13 @@ export default function App() {
 
   const handleGoogleLogin = async () => {
     setAuthError(null);
+    firestoreNoticeShownRef.current = false;
     try {
       const result = await loginWithGoogle();
       setCurrentUser(result.user);
       setGoogleSessionEmail(result.email);
       setHasWorkspaceToken(!!result.accessToken);
-
-      if (!result.cloudSynced) {
-        setBookings(readLocalCache<Booking[]>(LOCAL_BACKUP_KEYS.bookings, []));
-        setNotes(readLocalCache<StudioNote[]>(LOCAL_BACKUP_KEYS.notes, []));
-        setEmailLogs(readLocalCache<EmailLog[]>(LOCAL_BACKUP_KEYS.mail, []));
-        showToast(`Signed in as ${result.email}. Gmail & Google Calendar sync active.`, "success");
-      } else {
-        showToast(`Signed in as ${result.email}. Gmail, Google Calendar & Cloud Firestore synced.`, "success");
-      }
+      showToast(`Signed in as ${result.email}. Syncing live with Cloud Firestore.`, "success");
     } catch (err: unknown) {
       setAuthError(err instanceof Error ? err.message : "Google Sign-In failed. Please try again.");
     }
@@ -218,6 +226,7 @@ export default function App() {
       setNotes([]);
       setEmailLogs([]);
       setAuthError(null);
+      firestoreNoticeShownRef.current = false;
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not sign out.", "info");
     }
@@ -233,12 +242,9 @@ export default function App() {
     }
   };
 
-  // 2. Real-Time Cloud Firestore Sync (only runs when Google Workspace / Firebase Auth is connected)
-  const authenticatedUid = currentUser?.uid || null;
-  const authenticatedEmail = currentUser?.email || null;
-
+  // 2. Real-Time Cloud Firestore Sync on jam-junction-a1a99 (bookings, studio_notes, mail)
   useEffect(() => {
-    if (!authReady || !authenticatedUid || !isAllowedAdminEmail(authenticatedEmail)) {
+    if (!authReady || !isAuthenticated) {
       return;
     }
 
@@ -262,19 +268,25 @@ export default function App() {
       (snapshot) => {
         const loaded: Booking[] = [];
         for (const docSnap of snapshot.docs) {
-          const data = docSnap.data() as Booking;
+          const raw = docSnap.data() as Record<string, unknown>;
+          const clientName = typeof raw.clientName === "string" ? raw.clientName : "";
           const isTest =
             testIds.has(docSnap.id) ||
-            (data.clientName && testBandKeywords.some((kw) => data.clientName.toLowerCase().includes(kw)));
+            (clientName && testBandKeywords.some((kw) => clientName.toLowerCase().includes(kw)));
           if (!isTest) {
-            loaded.push(data);
+            const bookingItem: Booking = {
+              ...(raw as unknown as Booking),
+              id: docSnap.id,
+              createdAt: normalizeTimestamp(raw.createdAt)
+            };
+            loaded.push(bookingItem);
           }
         }
         loaded.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
         setBookings(loaded);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, bookingsPath);
+        reportFirestoreError(error, OperationType.LIST, bookingsPath, "Could not load bookings from Firestore.");
       }
     );
 
@@ -285,13 +297,18 @@ export default function App() {
       (snapshot) => {
         const loadedNotes: StudioNote[] = [];
         snapshot.forEach((docSnap) => {
-          loadedNotes.push(docSnap.data() as StudioNote);
+          const raw = docSnap.data() as Record<string, unknown>;
+          loadedNotes.push({
+            ...(raw as unknown as StudioNote),
+            id: docSnap.id,
+            updatedAt: normalizeTimestamp(raw.updatedAt)
+          });
         });
         loadedNotes.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
         setNotes(loadedNotes);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, notesPath);
+        reportFirestoreError(error, OperationType.LIST, notesPath, "Could not load studio notes from Firestore.");
       }
     );
 
@@ -302,31 +319,33 @@ export default function App() {
       (snapshot) => {
         const loadedLogs: EmailLog[] = [];
         snapshot.forEach((docSnap) => {
-          const data = docSnap.data();
+          const data = docSnap.data() as Record<string, unknown>;
+          const clientName = typeof data.clientName === "string" ? data.clientName : undefined;
+          const subject = typeof data.subject === "string" ? data.subject : "JAM JUNCTION Notification";
           const isTest =
             docSnap.id.startsWith("e_init_") ||
-            (data.clientName && testBandKeywords.some((kw) => data.clientName.toLowerCase().includes(kw))) ||
-            (data.subject && testBandKeywords.some((kw) => data.subject.toLowerCase().includes(kw)));
+            (clientName && testBandKeywords.some((kw) => clientName.toLowerCase().includes(kw))) ||
+            testBandKeywords.some((kw) => subject.toLowerCase().includes(kw));
 
           if (!isTest) {
             loadedLogs.push({
               id: docSnap.id,
-              recipient: data.to || supervisorEmail,
-              clientName: data.clientName || undefined,
-              phoneNumber: data.phoneNumber || undefined,
-              subject: data.subject || "JAM JUNCTION Notification",
-              body: data.body || "",
+              recipient: typeof data.to === "string" ? data.to : supervisorEmail,
+              clientName,
+              phoneNumber: typeof data.phoneNumber === "string" ? data.phoneNumber : undefined,
+              subject,
+              body: typeof data.body === "string" ? data.body : "",
               type:
-                data.subject?.includes("Analytics") || data.subject?.includes("Statement")
+                subject.includes("Analytics") || subject.includes("Statement") || subject.includes("Revenue")
                   ? "report"
-                  : data.subject?.includes("Reminder") || data.subject?.includes("Alert")
+                  : subject.includes("Reminder") || subject.includes("Alert")
                   ? "reminder"
                   : "confirmation",
-              timestamp: data.createdAt || new Date().toISOString(),
+              timestamp: normalizeTimestamp(data.createdAt),
               status: data.status === "failed" ? "failed" : "sent",
-              bookingId: data.bookingId,
-              hours: data.hours,
-              totalAmount: data.totalAmount
+              bookingId: typeof data.bookingId === "string" ? data.bookingId : undefined,
+              hours: typeof data.hours === "number" ? data.hours : undefined,
+              totalAmount: typeof data.totalAmount === "number" ? data.totalAmount : undefined
             });
           }
         });
@@ -335,7 +354,7 @@ export default function App() {
         setEmailLogs(loadedLogs);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.LIST, mailPath);
+        reportFirestoreError(error, OperationType.LIST, mailPath, "Could not load timeline logs from Firestore.");
       }
     );
 
@@ -344,9 +363,9 @@ export default function App() {
       unsubscribeNotes();
       unsubscribeMail();
     };
-  }, [authReady, authenticatedUid, authenticatedEmail, supervisorEmail]);
+  }, [authReady, isAuthenticated, supervisorEmail]);
 
-  // Save Booking + Dispatch via Real Gmail API & Google Calendar API to all authorized accounts
+  // Save Booking to Cloud Firestore via addDoc + Dispatch via Real Gmail API & Google Calendar API
   const handleAddBooking = async (newBooking: Booking, syncOptions: BookingSyncOptions) => {
     const bookingsPath = "bookings";
     const mailPath = "mail";
@@ -354,20 +373,17 @@ export default function App() {
       let dispatchErrors: string[] = [];
       if ((syncOptions.sendGmail || syncOptions.addCalendar) && !getCachedWorkspaceToken()) {
         try {
-          await refreshWorkspaceAccessToken();
+          await refreshWorkspaceAccessToken(supervisorEmail);
           setHasWorkspaceToken(true);
         } catch (err: unknown) {
           dispatchErrors.push(err instanceof Error ? err.message : "Google sync authorization cancelled or failed.");
         }
       }
 
-      setBookings((prev) => [newBooking, ...prev.filter((b) => b.id !== newBooking.id)]);
-
       const safeAdvancePaid = Math.max(0, newBooking.advancePaid || 0);
       const remainingToCollect = Math.max(0, newBooking.totalAmount - safeAdvancePaid);
 
       const bookingPayload: Record<string, unknown> = {
-        id: newBooking.id.slice(0, 128),
         clientName: newBooking.clientName.slice(0, 150),
         date: newBooking.date.slice(0, 30),
         timeSlot: newBooking.timeSlot.slice(0, 60),
@@ -382,22 +398,25 @@ export default function App() {
         equipment: (newBooking.equipment || []).slice(0, 25),
         customRequests: (newBooking.customRequests || "").slice(0, 1000),
         reminderSent: newBooking.reminderSent,
-        createdAt: newBooking.createdAt.slice(0, 50)
+        createdAt: serverTimestamp()
       };
       if (newBooking.phoneNumber) {
         bookingPayload.phoneNumber = newBooking.phoneNumber.slice(0, 30);
       }
 
-      if (isCloudAuthed) {
-        await setDoc(doc(db, bookingsPath, newBooking.id), bookingPayload);
-      }
+      const docRef = await addDoc(collection(db, bookingsPath), bookingPayload);
+      const savedBooking: Booking = {
+        ...newBooking,
+        id: docRef.id,
+        advancePaid: safeAdvancePaid
+      };
 
       let gmailSent = false;
       let calendarCreated = false;
 
       if ((syncOptions.sendGmail || syncOptions.addCalendar) && getCachedWorkspaceToken()) {
         try {
-          const result = await dispatchBookingToAdmins(newBooking, syncOptions);
+          const result = await dispatchBookingToAdmins(savedBooking, syncOptions);
           gmailSent = result.gmailSent;
           calendarCreated = result.calendarCreated;
           dispatchErrors = [...dispatchErrors, ...result.errors];
@@ -408,7 +427,6 @@ export default function App() {
       }
 
       const recipientsStr = ALLOWED_ADMIN_EMAILS.join(", ");
-      const mailId = "mail_" + Date.now() + "_" + Math.random().toString(36).substring(2, 8);
       const syncStatusNotes = [
         gmailSent ? "Gmail Sent: Yes" : syncOptions.sendGmail ? "Gmail Sent: Failed" : "Gmail Sent: Skipped",
         calendarCreated ? "Google Calendar Event: Added" : syncOptions.addCalendar ? "Google Calendar Event: Failed" : "Google Calendar Event: Skipped",
@@ -418,54 +436,36 @@ export default function App() {
       const emailPayload: Record<string, unknown> = {
         to: recipientsStr.slice(0, 200),
         adminAlertTo: supervisorEmail.slice(0, 200),
-        clientName: newBooking.clientName.slice(0, 150),
-        subject: `🎸 ${newBooking.clientName} — Booking Confirmed (${newBooking.type}, ${newBooking.timeSlot}, ${newBooking.hours} hrs @ ₹${newBooking.finalRate}/hr)`.slice(0, 300),
-        body: `Booking Confirmed — JAM JUNCTION\n\nClient / Band Name: ${newBooking.clientName}\n${newBooking.phoneNumber ? `📞 Contact Phone: ${newBooking.phoneNumber}\n` : ""}📅 Date: ${newBooking.date}\n🕒 Slot: ${newBooking.timeSlot}\n⏱️ Duration: ${newBooking.hours} Hour${newBooking.hours !== 1 ? "s" : ""}\n🎸 Session Type: ${newBooking.type} Session (@ ₹${newBooking.finalRate}/hr)\n🎧 Total Bill: ₹${newBooking.totalAmount.toLocaleString()}\n💳 Advance Paid: ₹${safeAdvancePaid.toLocaleString()}\n💰 Remaining to Collect: ₹${remainingToCollect.toLocaleString()}\n\nRecipients: ${recipientsStr}\n${syncStatusNotes}`.slice(0, 24900),
-        bookingId: newBooking.id.slice(0, 128),
-        hours: newBooking.hours,
-        totalAmount: newBooking.totalAmount,
+        clientName: savedBooking.clientName.slice(0, 150),
+        subject: `🎸 ${savedBooking.clientName} — Booking Confirmed (${savedBooking.type}, ${savedBooking.timeSlot}, ${savedBooking.hours} hrs @ ₹${savedBooking.finalRate}/hr)`.slice(0, 300),
+        body: `Booking Confirmed — JAM JUNCTION\n\nClient / Band Name: ${savedBooking.clientName}\n${savedBooking.phoneNumber ? `📞 Contact Phone: ${savedBooking.phoneNumber}\n` : ""}📅 Date: ${savedBooking.date}\n🕒 Slot: ${savedBooking.timeSlot}\n⏱️ Duration: ${savedBooking.hours} Hour${savedBooking.hours !== 1 ? "s" : ""}\n🎸 Session Type: ${savedBooking.type} Session (@ ₹${savedBooking.finalRate}/hr)\n🎧 Total Bill: ₹${savedBooking.totalAmount.toLocaleString()}\n💳 Advance Paid: ₹${safeAdvancePaid.toLocaleString()}\n💰 Remaining to Collect: ₹${remainingToCollect.toLocaleString()}\n\nRecipients: ${recipientsStr}\n${syncStatusNotes}`.slice(0, 24900),
+        bookingId: docRef.id.slice(0, 128),
+        hours: savedBooking.hours,
+        totalAmount: savedBooking.totalAmount,
         status: dispatchErrors.length > 0 && !gmailSent && !calendarCreated ? "failed" : "sent",
-        createdAt: new Date().toISOString()
+        createdAt: serverTimestamp()
       };
-      if (newBooking.phoneNumber) {
-        emailPayload.phoneNumber = newBooking.phoneNumber.slice(0, 30);
+      if (savedBooking.phoneNumber) {
+        emailPayload.phoneNumber = savedBooking.phoneNumber.slice(0, 30);
       }
 
-      const newEmailLog: EmailLog = {
-        id: mailId,
-        recipient: recipientsStr,
-        clientName: newBooking.clientName,
-        ...(newBooking.phoneNumber ? { phoneNumber: newBooking.phoneNumber } : {}),
-        subject: String(emailPayload.subject),
-        body: String(emailPayload.body),
-        type: "confirmation",
-        timestamp: String(emailPayload.createdAt),
-        status: emailPayload.status === "failed" ? "failed" : "sent",
-        bookingId: newBooking.id,
-        hours: newBooking.hours,
-        totalAmount: newBooking.totalAmount
-      };
-      setEmailLogs((prev) => [newEmailLog, ...prev.filter((l) => l.id !== mailId)]);
-
-      if (isCloudAuthed) {
-        await setDoc(doc(db, mailPath, mailId), emailPayload);
-      }
+      await addDoc(collection(db, mailPath), emailPayload);
 
       if (gmailSent && calendarCreated) {
-        showToast(`✓ Booking saved, emailed via Gmail & added to Google Calendar for all studio accounts!`, "success");
+        showToast(`✓ Booking saved to Firestore, emailed via Gmail & added to Google Calendar!`, "success");
       } else if (gmailSent || calendarCreated) {
         const channel = gmailSent ? "Gmail" : "Google Calendar";
         showToast(
-          `✓ Booking saved & synced via ${channel}${dispatchErrors.length ? ` (${dispatchErrors[0]})` : "."}`,
+          `✓ Booking saved to Firestore & synced via ${channel}${dispatchErrors.length ? ` (${dispatchErrors[0]})` : "."}`,
           "success"
         );
       } else if (dispatchErrors.length > 0) {
-        showToast(`✓ Booking saved. Google sync note: ${dispatchErrors[0]}`, "info");
+        showToast(`✓ Booking saved to Firestore. Google sync note: ${dispatchErrors[0]}`, "info");
       } else {
-        showToast(`✓ Booking for "${newBooking.clientName}" confirmed!`, "success");
+        showToast(`✓ Booking for "${savedBooking.clientName}" saved to Firestore!`, "success");
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, bookingsPath);
+      reportFirestoreError(err, OperationType.CREATE, bookingsPath, "Failed to save booking to Cloud Firestore.");
     }
   };
 
@@ -479,135 +479,190 @@ export default function App() {
         updateData.startedAt = new Date().toISOString();
       }
 
-      setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, ...updateData } : b)));
-      if (isCloudAuthed) {
-        await updateDoc(doc(db, bookingsPath, id), updateData);
-      }
-      const client = bookings.find((b) => b.id === id);
-      showToast(`Status updated: ${newStatus} for ${client?.clientName || "session"}.`, "info");
+      await updateDoc(doc(db, bookingsPath, id), updateData);
+      showToast(`Status updated: ${newStatus} for ${existing?.clientName || "session"}.`, "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, bookingsPath);
+      reportFirestoreError(err, OperationType.UPDATE, bookingsPath, "Could not update booking status in Firestore.");
     }
   };
 
   const handleUpdateBooking = async (id: string, updates: Partial<Booking>) => {
     const bookingsPath = "bookings";
     try {
-      setBookings((prev) => prev.map((b) => (b.id === id ? { ...b, ...updates } : b)));
-      if (isCloudAuthed) {
-        await updateDoc(doc(db, bookingsPath, id), updates);
+      const existing = bookings.find((b) => b.id === id);
+      const cleanUpdates: Record<string, unknown> = {};
+
+      if (updates.clientName !== undefined) cleanUpdates.clientName = updates.clientName.trim().slice(0, 150);
+      if (updates.phoneNumber !== undefined) cleanUpdates.phoneNumber = updates.phoneNumber.trim().slice(0, 30);
+      if (updates.date !== undefined) cleanUpdates.date = updates.date.slice(0, 30);
+      if (updates.timeSlot !== undefined) cleanUpdates.timeSlot = updates.timeSlot.slice(0, 60);
+      if (updates.type !== undefined) cleanUpdates.type = updates.type;
+      if (updates.defaultRate !== undefined) cleanUpdates.defaultRate = Math.max(0, updates.defaultRate);
+      if (updates.overrideRate !== undefined) {
+        cleanUpdates.overrideRate = updates.overrideRate === null ? null : Math.max(0, updates.overrideRate);
       }
-      showToast("Booking updated.", "info");
+      if (updates.finalRate !== undefined) cleanUpdates.finalRate = Math.max(0, updates.finalRate);
+      if (updates.hours !== undefined) cleanUpdates.hours = Math.max(0.25, Math.min(24, updates.hours));
+      if (updates.totalAmount !== undefined) cleanUpdates.totalAmount = Math.max(0, Math.round(updates.totalAmount));
+      if (updates.advancePaid !== undefined) cleanUpdates.advancePaid = Math.max(0, Math.round(updates.advancePaid));
+      if (updates.status !== undefined) cleanUpdates.status = updates.status;
+      if (updates.customRequests !== undefined) cleanUpdates.customRequests = updates.customRequests.slice(0, 1000);
+      if (updates.startedAt !== undefined) cleanUpdates.startedAt = updates.startedAt.slice(0, 50);
+
+      if (cleanUpdates.status === "Live Now" && !existing?.startedAt && !cleanUpdates.startedAt) {
+        cleanUpdates.startedAt = new Date().toISOString();
+      }
+
+      if (Object.keys(cleanUpdates).length > 0) {
+        await updateDoc(doc(db, bookingsPath, id), cleanUpdates);
+      }
+
+      const mergedBooking: Booking | null = existing
+        ? ({ ...existing, ...cleanUpdates } as Booking)
+        : null;
+
+      // Keep linked Timeline confirmation logs in sync with edited booking details
+      if (mergedBooking) {
+        const linkedLogs = emailLogs.filter(
+          (l) => l.bookingId === id && l.type === "confirmation"
+        );
+        if (linkedLogs.length > 0) {
+          const advAmt = Math.max(0, mergedBooking.advancePaid || 0);
+          const remAmt = Math.max(0, mergedBooking.totalAmount - advAmt);
+          const updatedSubject = `🎸 ${mergedBooking.clientName} — Booking Confirmed (${mergedBooking.type}, ${mergedBooking.timeSlot}, ${mergedBooking.hours} hrs @ ₹${mergedBooking.finalRate}/hr)`.slice(
+            0,
+            300
+          );
+          const recipientsStr = ALLOWED_ADMIN_EMAILS.join(", ");
+          const updatedBody = `Booking Updated — JAM JUNCTION\n\nClient / Band Name: ${mergedBooking.clientName}\n${
+            mergedBooking.phoneNumber ? `📞 Contact Phone: ${mergedBooking.phoneNumber}\n` : ""
+          }📅 Date: ${mergedBooking.date}\n🕒 Slot: ${mergedBooking.timeSlot}\n⏱️ Duration: ${
+            mergedBooking.hours
+          } Hour${mergedBooking.hours !== 1 ? "s" : ""}\n🎸 Session Type: ${
+            mergedBooking.type
+          } Session (@ ₹${mergedBooking.finalRate}/hr)\n🎧 Total Bill: ₹${mergedBooking.totalAmount.toLocaleString()}\n💳 Advance Paid: ₹${advAmt.toLocaleString()}\n💰 Remaining to Collect: ₹${remAmt.toLocaleString()}${
+            mergedBooking.customRequests ? `\n📝 Notes: ${mergedBooking.customRequests}` : ""
+          }\n📌 Status: ${mergedBooking.status}\n\nRecipients: ${recipientsStr}`.slice(0, 24900);
+
+          for (const linked of linkedLogs) {
+            const mailUpdate: Record<string, unknown> = {
+              clientName: mergedBooking.clientName.slice(0, 150),
+              phoneNumber: (mergedBooking.phoneNumber || "").slice(0, 30),
+              hours: mergedBooking.hours,
+              totalAmount: mergedBooking.totalAmount,
+              subject: updatedSubject,
+              body: updatedBody
+            };
+            await updateDoc(doc(db, "mail", linked.id), mailUpdate).catch(() => {});
+          }
+        }
+      }
+
+      showToast(
+        `✓ Updated booking details for ${mergedBooking?.clientName || "session"}.`,
+        "success"
+      );
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, bookingsPath);
+      reportFirestoreError(err, OperationType.UPDATE, bookingsPath, "Could not update booking in Firestore.");
     }
   };
 
   const handleDeleteBooking = async (id: string) => {
     const bookingsPath = "bookings";
     try {
-      setBookings((prev) => prev.filter((b) => b.id !== id));
-      if (isCloudAuthed) {
-        await deleteDoc(doc(db, bookingsPath, id));
-      }
-      showToast("Booking permanently removed from studio records.", "info");
+      await deleteDoc(doc(db, bookingsPath, id));
+      showToast("Booking permanently removed from Firestore.", "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, bookingsPath);
+      reportFirestoreError(err, OperationType.DELETE, bookingsPath, "Could not delete booking from Firestore.");
     }
   };
 
   const handleClearAllBookings = async () => {
     const bookingsPath = "bookings";
     try {
-      if (isCloudAuthed) {
-        for (const b of bookings) {
-          await deleteDoc(doc(db, bookingsPath, b.id)).catch(() => {});
-        }
+      for (const b of bookings) {
+        await deleteDoc(doc(db, bookingsPath, b.id));
       }
-      setBookings([]);
-      showToast("All scheduled sessions cleared.", "info");
+      showToast("All scheduled sessions cleared from Firestore.", "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, bookingsPath);
+      reportFirestoreError(err, OperationType.DELETE, bookingsPath, "Could not clear all bookings in Firestore.");
     }
   };
 
   const handleClearAllLogs = async () => {
     const mailPath = "mail";
     try {
-      if (isCloudAuthed) {
-        for (const l of emailLogs) {
-          await deleteDoc(doc(db, mailPath, l.id)).catch(() => {});
-        }
+      for (const l of emailLogs) {
+        await deleteDoc(doc(db, mailPath, l.id));
       }
-      setEmailLogs([]);
-      showToast("All timeline logs cleared.", "info");
+      showToast("All timeline logs cleared from Firestore.", "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, mailPath);
+      reportFirestoreError(err, OperationType.DELETE, mailPath, "Could not clear timeline logs in Firestore.");
     }
   };
 
   const handleAddNote = async (newNote: StudioNote) => {
     const notesPath = "studio_notes";
     try {
-      setNotes((prev) => [newNote, ...prev.filter((n) => n.id !== newNote.id)]);
-      if (isCloudAuthed) {
-        await setDoc(doc(db, notesPath, newNote.id), newNote);
-      }
-      showToast("✓ Scratchpad memo saved.", "success");
+      const notePayload: Record<string, unknown> = {
+        title: newNote.title.slice(0, 200),
+        content: newNote.content.slice(0, 5000),
+        category: newNote.category,
+        updatedAt: serverTimestamp()
+      };
+      await addDoc(collection(db, notesPath), notePayload);
+      showToast("✓ Scratchpad memo saved to Firestore.", "success");
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, notesPath);
+      reportFirestoreError(err, OperationType.CREATE, notesPath, "Could not save memo to Firestore.");
     }
   };
 
   const handleDeleteNote = async (id: string) => {
     const notesPath = "studio_notes";
     try {
-      setNotes((prev) => prev.filter((n) => n.id !== id));
-      if (isCloudAuthed) {
-        await deleteDoc(doc(db, notesPath, id));
-      }
-      showToast("Memo removed.", "info");
+      await deleteDoc(doc(db, notesPath, id));
+      showToast("Memo removed from Firestore.", "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, notesPath);
+      reportFirestoreError(err, OperationType.DELETE, notesPath, "Could not delete memo from Firestore.");
     }
   };
 
   const handleUpdateNote = async (updatedNote: StudioNote) => {
     const notesPath = "studio_notes";
     try {
-      setNotes((prev) => prev.map((n) => (n.id === updatedNote.id ? updatedNote : n)));
-      if (isCloudAuthed) {
-        await setDoc(doc(db, notesPath, updatedNote.id), updatedNote);
-      }
-      showToast("Memo updated.", "info");
+      await updateDoc(doc(db, notesPath, updatedNote.id), {
+        title: updatedNote.title.slice(0, 200),
+        content: updatedNote.content.slice(0, 5000),
+        category: updatedNote.category,
+        updatedAt: serverTimestamp()
+      });
+      showToast("Memo updated in Firestore.", "info");
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, notesPath);
+      reportFirestoreError(err, OperationType.UPDATE, notesPath, "Could not update memo in Firestore.");
     }
   };
 
   const handleSendEmailLog = async (log: EmailLog) => {
-    setEmailLogs((current) => [log, ...current.filter((l) => l.id !== log.id)]);
-    if (isCloudAuthed) {
-      try {
-        const payload: Record<string, unknown> = {
-          to: log.recipient.slice(0, 200),
-          subject: log.subject.slice(0, 300),
-          body: log.body.slice(0, 24900),
-          status: log.status,
-          createdAt: log.timestamp.slice(0, 50)
-        };
-        if (log.clientName) payload.clientName = log.clientName.slice(0, 150);
-        if (log.phoneNumber) payload.phoneNumber = log.phoneNumber.slice(0, 30);
-        if (log.bookingId) payload.bookingId = log.bookingId.slice(0, 128);
-        if (typeof log.hours === "number") payload.hours = log.hours;
-        if (typeof log.totalAmount === "number") payload.totalAmount = log.totalAmount;
+    const mailPath = "mail";
+    try {
+      const payload: Record<string, unknown> = {
+        to: log.recipient.slice(0, 200),
+        subject: log.subject.slice(0, 300),
+        body: log.body.slice(0, 24900),
+        status: log.status,
+        createdAt: serverTimestamp()
+      };
+      if (log.clientName) payload.clientName = log.clientName.slice(0, 150);
+      if (log.phoneNumber) payload.phoneNumber = log.phoneNumber.slice(0, 30);
+      if (log.bookingId) payload.bookingId = log.bookingId.slice(0, 128);
+      if (typeof log.hours === "number") payload.hours = log.hours;
+      if (typeof log.totalAmount === "number") payload.totalAmount = log.totalAmount;
 
-        await setDoc(doc(db, "mail", log.id), payload);
-      } catch (err) {
-        console.warn("Mail write error:", err);
-      }
+      await addDoc(collection(db, mailPath), payload);
+      showToast(`📬 Timeline entry logged for ${log.clientName || log.recipient}`, "success");
+    } catch (err) {
+      reportFirestoreError(err, OperationType.CREATE, mailPath, "Could not save timeline log to Firestore.");
     }
-    showToast(`📬 Timeline entry logged for ${log.clientName || log.recipient}`, "success");
   };
 
   // Public Privacy Policy & Terms of Service pages (accessible without login)
@@ -617,6 +672,8 @@ export default function App() {
         type={legalPage}
         onBack={() => navigateLegal(null)}
         onSwitchType={(next) => navigateLegal(next)}
+        isDarkMode={isDarkMode}
+        onToggleDarkMode={handleToggleDarkMode}
       />
     );
   }
@@ -624,11 +681,11 @@ export default function App() {
   // Wait for initial Firebase Auth state check
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex items-center justify-center relative overflow-hidden">
-        <InteractiveBackground />
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-[#0F172A] dark:text-[#F8FAFC] flex items-center justify-center relative overflow-hidden">
+        <InteractiveBackground isDark={isDarkMode} />
         <div className="relative z-10 flex flex-col items-center gap-3">
-          <div className="h-8 w-8 border-2 border-teal-600 border-t-transparent rounded-full animate-spin" />
-          <span className="text-xs font-mono uppercase tracking-widest text-slate-500">
+          <div className="h-8 w-8 border-2 border-teal-600 dark:border-teal-400 border-t-transparent rounded-full animate-spin" />
+          <span className="text-xs font-mono uppercase tracking-widest text-slate-500 dark:text-slate-400">
             Loading JAM JUNCTION...
           </span>
         </div>
@@ -643,6 +700,8 @@ export default function App() {
         onGoogleLogin={handleGoogleLogin}
         authError={authError}
         onNavigateLegal={(target) => navigateLegal(target)}
+        isDarkMode={isDarkMode}
+        onToggleDarkMode={handleToggleDarkMode}
       />
     );
   }
@@ -661,23 +720,23 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen text-[#0F172A] bg-[#F8FAFC] relative overflow-x-hidden font-sans selection:bg-teal-100 selection:text-teal-900 pb-10">
-      {/* Serene off-white ambient backdrop */}
-      <InteractiveBackground />
+    <div className="min-h-screen text-[#0F172A] dark:text-[#F8FAFC] bg-[#F8FAFC] dark:bg-[#0B1120] relative overflow-x-hidden font-sans selection:bg-teal-100 selection:text-teal-900 dark:selection:bg-teal-900/60 dark:selection:text-teal-100 pb-10 transition-colors duration-200">
+      {/* Ambient backdrop */}
+      <InteractiveBackground isDark={isDarkMode} />
 
       {/* FLOATING ACTION TOAST BOX */}
       {activeToast && (
-        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-6 sm:max-w-sm z-50 p-3.5 rounded-xl bg-white shadow-lg border border-teal-200 pointer-events-auto flex items-center gap-3 animate-fadeIn">
-          <div className="h-2.5 w-2.5 rounded-full bg-teal-600 shrink-0" />
-          <p className="text-xs text-slate-800 font-semibold leading-snug">{activeToast.message}</p>
+        <div className="fixed bottom-4 left-3 right-3 sm:left-auto sm:right-6 sm:max-w-sm z-50 p-3.5 rounded-xl bg-white dark:bg-slate-900 shadow-lg border border-teal-200 dark:border-teal-800 pointer-events-auto flex items-center gap-3 animate-fadeIn">
+          <div className="h-2.5 w-2.5 rounded-full bg-teal-600 dark:bg-teal-400 shrink-0" />
+          <p className="text-xs text-slate-800 dark:text-slate-100 font-semibold leading-snug">{activeToast.message}</p>
         </div>
       )}
 
       {/* TOP MASTER LEVEL HEADER */}
-      <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-slate-200 px-3 sm:px-5 md:px-8 py-3 pointer-events-auto">
+      <header className="sticky top-0 z-40 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-5 md:px-8 py-3 pointer-events-auto transition-colors duration-200">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
           {/* Left signed-in account indicator on desktop */}
-          <div className="hidden lg:flex items-center gap-2 text-xs font-mono text-slate-500 truncate max-w-[240px]">
+          <div className="hidden lg:flex items-center gap-2 text-xs font-mono text-slate-500 dark:text-slate-400 truncate max-w-[240px]">
             <span className="h-2 w-2 rounded-full bg-teal-500 shrink-0" />
             <span className="truncate" title={supervisorEmail}>
               {supervisorEmail}
@@ -686,20 +745,20 @@ export default function App() {
 
           {/* Centered Studio Wordmark */}
           <div className="flex-1 flex items-center justify-start lg:justify-center gap-2.5 min-w-0">
-            <div className="h-8 w-8 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center shrink-0">
-              <Disc3 className="h-4 w-4 text-teal-600" />
+            <div className="h-8 w-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 flex items-center justify-center shrink-0">
+              <Disc3 className="h-4 w-4 text-teal-600 dark:text-teal-400" />
             </div>
-            <h1 className="text-base sm:text-xl md:text-2xl font-extrabold uppercase tracking-[0.16em] text-slate-900 select-none font-sans truncate">
+            <h1 className="text-base sm:text-xl md:text-2xl font-extrabold uppercase tracking-[0.16em] text-slate-900 dark:text-white select-none font-sans truncate">
               JAM JUNCTION
             </h1>
           </div>
 
-          {/* Right Controls: Google Sync Reconnect + Sign Out */}
-          <div className="flex items-center gap-2 justify-end text-xs shrink-0">
+          {/* Right Controls: Google Sync Reconnect + Dark Mode Toggle + Sign Out */}
+          <div className="flex items-center gap-1.5 sm:gap-2 justify-end text-xs shrink-0">
             {!hasWorkspaceToken && (
               <button
                 onClick={handleConnectGoogleSync}
-                className="bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-700 hover:text-teal-800 px-2.5 sm:px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer font-semibold transition-colors text-xs"
+                className="bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/60 dark:hover:bg-teal-900/60 border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300 hover:text-teal-800 dark:hover:text-teal-200 px-2.5 sm:px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer font-semibold transition-colors text-xs"
                 title="Reconnect Gmail & Google Calendar sync"
               >
                 <RefreshCw className="h-3.5 w-3.5 shrink-0" />
@@ -709,8 +768,23 @@ export default function App() {
             )}
 
             <button
+              type="button"
+              onClick={handleToggleDarkMode}
+              aria-label={isDarkMode ? "Switch to light mode" : "Switch to dark mode"}
+              title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              className="bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-amber-300 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer font-semibold transition-colors text-xs"
+            >
+              {isDarkMode ? (
+                <Sun className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <Moon className="h-3.5 w-3.5 shrink-0 text-slate-600" />
+              )}
+              <span className="hidden md:inline">{isDarkMode ? "Light" : "Dark"}</span>
+            </button>
+
+            <button
               onClick={handleLogout}
-              className="bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 text-slate-600 hover:text-rose-700 px-2.5 sm:px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer font-semibold transition-colors text-xs"
+              className="bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 border border-slate-200 dark:border-slate-700 hover:border-rose-200 dark:hover:border-rose-800 text-slate-600 dark:text-slate-200 hover:text-rose-700 dark:hover:text-rose-300 px-2.5 sm:px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer font-semibold transition-colors text-xs"
               title={`Sign out (${supervisorEmail})`}
             >
               <LogOut className="h-3.5 w-3.5 shrink-0" />
@@ -722,10 +796,10 @@ export default function App() {
 
       {/* CORE CONTENT BLOCK CONTAINER */}
       <main className="max-w-7xl mx-auto px-3 sm:px-5 md:px-8 pt-4 sm:pt-5 space-y-5 relative z-10">
-        {/* RESPONSIVE NAVIGATION TAB BAR — Full-width evenly spaced on desktop, clean wrapping grid on mobile with zero overflow */}
+        {/* RESPONSIVE NAVIGATION TAB BAR */}
         <nav
           aria-label="Studio workspace sections"
-          className="w-full bg-white border border-slate-200 rounded-2xl p-1.5 shadow-sm pointer-events-auto"
+          className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-1.5 shadow-sm pointer-events-auto transition-colors duration-200"
         >
           <div className="flex flex-wrap sm:grid sm:grid-cols-5 gap-1.5">
             {navTabs.map((tab) => {
@@ -738,11 +812,15 @@ export default function App() {
                   onClick={() => setActiveTab(tab.id)}
                   className={`flex-1 min-w-[104px] sm:min-w-0 min-h-[40px] px-2.5 sm:px-3 py-2 rounded-xl text-xs sm:text-[13px] font-semibold transition-all duration-150 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
                     isActive
-                      ? "bg-teal-600 text-white shadow-sm"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
+                      ? "bg-teal-600 dark:bg-teal-500 text-white dark:text-slate-950 shadow-sm"
+                      : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800/80"
                   }`}
                 >
-                  <Icon className={`h-4 w-4 shrink-0 ${isActive ? "text-white" : "text-slate-500"}`} />
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
+                      isActive ? "text-white dark:text-slate-950" : "text-slate-500 dark:text-slate-400"
+                    }`}
+                  />
                   <span className="hidden lg:inline">{tab.label}</span>
                   <span className="lg:hidden">{tab.shortLabel}</span>
                 </button>
@@ -782,6 +860,7 @@ export default function App() {
               supervisorEmail={supervisorEmail}
               onClearAllLogs={handleClearAllLogs}
               onUpdateBookingStatus={handleUpdateBookingStatus}
+              onUpdateBooking={handleUpdateBooking}
               onWorkspaceTokenChange={setHasWorkspaceToken}
             />
           )}
@@ -792,6 +871,7 @@ export default function App() {
               onSendEmailLog={handleSendEmailLog}
               userEmail={supervisorEmail}
               onWorkspaceTokenChange={setHasWorkspaceToken}
+              isDarkMode={isDarkMode}
             />
           )}
 
@@ -806,25 +886,25 @@ export default function App() {
         </div>
       </main>
 
-      <footer className="max-w-7xl mx-auto px-4 pt-8 pb-2 flex items-center justify-center gap-4 text-xs text-slate-500 relative z-10">
+      <footer className="max-w-7xl mx-auto px-4 pt-8 pb-2 flex items-center justify-center gap-4 text-xs text-slate-500 dark:text-slate-400 relative z-10">
         <a
           href="/privacy.html"
           onClick={(e) => {
             e.preventDefault();
             navigateLegal("privacy");
           }}
-          className="hover:text-teal-700 underline underline-offset-2 transition-colors"
+          className="hover:text-teal-700 dark:hover:text-teal-400 underline underline-offset-2 transition-colors"
         >
           Privacy Policy
         </a>
-        <span className="text-slate-300">&bull;</span>
+        <span className="text-slate-300 dark:text-slate-700">&bull;</span>
         <a
           href="/terms.html"
           onClick={(e) => {
             e.preventDefault();
             navigateLegal("terms");
           }}
-          className="hover:text-teal-700 underline underline-offset-2 transition-colors"
+          className="hover:text-teal-700 dark:hover:text-teal-400 underline underline-offset-2 transition-colors"
         >
           Terms of Service
         </a>

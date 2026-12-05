@@ -82,8 +82,8 @@ export default function LiveCountdown({
       <div
         className={`p-2.5 rounded-xl border space-y-2 text-xs ${
           isOvertime
-            ? "bg-rose-100/80 border-rose-300 text-rose-900"
-            : "bg-white border-rose-200 text-slate-800"
+            ? "bg-rose-100/80 dark:bg-rose-950/60 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-100"
+            : "bg-white dark:bg-slate-900 border-rose-200 dark:border-rose-900/70 text-slate-800 dark:text-slate-100"
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -92,13 +92,13 @@ export default function LiveCountdown({
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
             </span>
-            <span className="font-semibold uppercase text-[10px] tracking-wider text-rose-700">
+            <span className="font-semibold uppercase text-[10px] tracking-wider text-rose-700 dark:text-rose-400">
               {isOvertime ? "Overtime" : "Live Left"}
             </span>
-            <span className="font-mono font-bold text-sm tracking-tight text-slate-900 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200 tabular-nums">
+            <span className="font-mono font-bold text-sm tracking-tight text-slate-900 dark:text-white bg-rose-50 dark:bg-rose-950/70 px-2 py-0.5 rounded-md border border-rose-200 dark:border-rose-800 tabular-nums">
               {isOvertime ? `+${formattedTime}` : formattedTime}
             </span>
-            <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
               ({booking.hours}h)
             </span>
           </div>
@@ -106,18 +106,18 @@ export default function LiveCountdown({
           {booking.phoneNumber && (
             <a
               href={`tel:${cleanPhone}`}
-              className="flex items-center gap-1 font-mono text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 text-[11px] font-semibold"
+              className="flex items-center gap-1 font-mono text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-1 rounded-lg border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold"
             >
-              <Phone className="h-3 w-3 text-emerald-600" />
+              <Phone className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
               <span>{booking.phoneNumber}</span>
             </a>
           )}
         </div>
 
         {(onUpdateBooking || onUpdateBookingStatus) && (
-          <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-1.5">
+          <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-1 flex-wrap">
-              <span className="text-[10px] font-semibold text-slate-500 mr-0.5">Extend:</span>
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mr-0.5">Extend:</span>
               {[
                 { mins: 15, label: "+15m" },
                 { mins: 30, label: "+30m" },
@@ -128,7 +128,7 @@ export default function LiveCountdown({
                   type="button"
                   disabled={!canExtendBy(opt.mins)}
                   onClick={() => handleAdjustDuration(opt.mins)}
-                  className="px-1.5 py-0.5 rounded-md bg-slate-50 hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-[11px] font-mono font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="px-1.5 py-0.5 rounded-md bg-slate-50 hover:bg-teal-50 dark:bg-slate-800 dark:hover:bg-teal-950/70 border border-slate-200 dark:border-slate-700 hover:border-teal-300 dark:hover:border-teal-700 text-slate-700 dark:text-slate-200 hover:text-teal-800 dark:hover:text-teal-300 text-[11px] font-mono font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {opt.label}
                 </button>
@@ -136,7 +136,7 @@ export default function LiveCountdown({
             </div>
 
             <div className="flex items-center gap-1 flex-wrap">
-              <span className="text-[10px] font-semibold text-slate-500 mr-0.5">Reduce:</span>
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mr-0.5">Reduce:</span>
               {[
                 { mins: 15, label: "-15m" },
                 { mins: 30, label: "-30m" },
@@ -147,7 +147,7 @@ export default function LiveCountdown({
                   type="button"
                   disabled={!canReduceBy(opt.mins)}
                   onClick={() => handleAdjustDuration(-opt.mins)}
-                  className="px-1.5 py-0.5 rounded-md bg-slate-50 hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 text-[11px] font-mono font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="px-1.5 py-0.5 rounded-md bg-slate-50 hover:bg-amber-50 dark:bg-slate-800 dark:hover:bg-amber-950/70 border border-slate-200 dark:border-slate-700 hover:border-amber-300 dark:hover:border-amber-700 text-slate-700 dark:text-slate-200 hover:text-amber-800 dark:hover:text-amber-300 text-[11px] font-mono font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {opt.label}
                 </button>
@@ -163,8 +163,8 @@ export default function LiveCountdown({
     <div
       className={`p-4 rounded-xl border transition-colors ${
         isOvertime
-          ? "bg-rose-50 border-rose-300"
-          : "bg-slate-50 border-slate-200"
+          ? "bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800"
+          : "bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700"
       }`}
     >
       {/* Top countdown header */}
@@ -175,45 +175,45 @@ export default function LiveCountdown({
             <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
           </div>
           <div>
-            <span className="text-[11px] uppercase font-semibold tracking-wider text-rose-700 block">
+            <span className="text-[11px] uppercase font-semibold tracking-wider text-rose-700 dark:text-rose-400 block">
               {isOvertime ? "Session Overtime Alert" : "Ongoing Session Live Countdown"}
             </span>
             <div className="flex items-baseline gap-2 flex-wrap">
               <span
                 className={`text-2xl sm:text-3xl font-extrabold font-mono tracking-tight tabular-nums ${
-                  isOvertime ? "text-rose-700" : "text-slate-900"
+                  isOvertime ? "text-rose-700 dark:text-rose-300" : "text-slate-900 dark:text-white"
                 }`}
               >
                 {isOvertime ? `+${formattedTime} Over` : `${formattedTime} Left`}
               </span>
-              <span className="text-xs text-slate-500 font-mono">({booking.hours}h slot)</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">({booking.hours}h slot)</span>
             </div>
           </div>
         </div>
 
         {/* Client Mobile Number Display with Direct Call & WhatsApp buttons */}
         {booking.phoneNumber ? (
-          <div className="flex items-center gap-2.5 bg-white p-2 px-3 rounded-xl border border-emerald-200">
+          <div className="flex items-center gap-2.5 bg-white dark:bg-slate-900 p-2 px-3 rounded-xl border border-emerald-200 dark:border-emerald-800">
             <div className="text-left">
-              <span className="text-[10px] uppercase tracking-wider text-slate-500 font-medium block">
+              <span className="text-[10px] uppercase tracking-wider text-slate-500 dark:text-slate-400 font-medium block">
                 Client Mobile
               </span>
               <a
                 href={`tel:${cleanPhone}`}
-                className="text-xs font-mono font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1.5 transition-colors"
+                className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 flex items-center gap-1.5 transition-colors"
                 title="Click to call client"
               >
-                <Phone className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                <Phone className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>{booking.phoneNumber}</span>
               </a>
             </div>
 
-            <div className="flex items-center gap-1 pl-2.5 border-l border-slate-200">
+            <div className="flex items-center gap-1 pl-2.5 border-l border-slate-200 dark:border-slate-700">
               <a
                 href={`https://wa.me/${cleanPhone.replace("+", "")}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="p-1.5 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition-colors text-xs font-semibold flex items-center gap-1"
+                className="p-1.5 px-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition-colors text-xs font-semibold flex items-center gap-1"
                 title="Message on WhatsApp"
               >
                 <MessageSquare className="h-3.5 w-3.5" />
@@ -222,7 +222,7 @@ export default function LiveCountdown({
             </div>
           </div>
         ) : (
-          <div className="text-xs text-slate-500 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
+          <div className="text-xs text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
             No client phone registered
           </div>
         )}
@@ -230,20 +230,20 @@ export default function LiveCountdown({
 
       {/* Visual Elapsed Progress Bar */}
       <div className="mt-3.5 space-y-1.5">
-        <div className="flex items-center justify-between text-xs text-slate-500 font-mono tabular-nums">
+        <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
           <span>Progress: {percentElapsed}% elapsed</span>
           <span>
             {isOvertime ? "Slot completed — wrap up" : `${Math.max(0, 100 - percentElapsed)}% remaining`}
           </span>
         </div>
-        <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
+        <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
           <div
             className={`h-full transition-all duration-1000 rounded-full ${
               isOvertime
-                ? "bg-rose-600 w-full"
+                ? "bg-rose-600 dark:bg-rose-500 w-full"
                 : percentElapsed > 85
                 ? "bg-amber-500"
-                : "bg-teal-600"
+                : "bg-teal-600 dark:bg-teal-400"
             }`}
             style={{ width: `${percentElapsed}%` }}
           />
@@ -251,74 +251,48 @@ export default function LiveCountdown({
       </div>
 
       {/* Engineer Live Controls: Extend/Reduce Duration & Settle/Complete */}
-      <div className="mt-3.5 pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="mt-3.5 pt-3 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-medium text-slate-500 mr-0.5">Extend:</span>
-            <button
-              type="button"
-              disabled={!canExtendBy(15)}
-              onClick={() => handleAdjustDuration(15)}
-              className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Extend booking by 15 minutes"
-            >
-              <Plus className="h-3 w-3 text-teal-600" />
-              <span>+15m</span>
-            </button>
-            <button
-              type="button"
-              disabled={!canExtendBy(30)}
-              onClick={() => handleAdjustDuration(30)}
-              className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Extend booking by 30 minutes"
-            >
-              <Plus className="h-3 w-3 text-teal-600" />
-              <span>+30m</span>
-            </button>
-            <button
-              type="button"
-              disabled={!canExtendBy(60)}
-              onClick={() => handleAdjustDuration(60)}
-              className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 border border-slate-200 hover:border-teal-300 text-slate-700 hover:text-teal-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Extend booking by 1 hour"
-            >
-              <Plus className="h-3 w-3 text-teal-600" />
-              <span>+1 hr</span>
-            </button>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 mr-0.5">Extend:</span>
+            {[
+              { mins: 15, label: "+15m", title: "Extend booking by 15 minutes" },
+              { mins: 30, label: "+30m", title: "Extend booking by 30 minutes" },
+              { mins: 60, label: "+1 hr", title: "Extend booking by 1 hour" }
+            ].map((opt) => (
+              <button
+                key={`ext-${opt.mins}`}
+                type="button"
+                disabled={!canExtendBy(opt.mins)}
+                onClick={() => handleAdjustDuration(opt.mins)}
+                className="px-2.5 py-1 rounded-lg bg-white hover:bg-teal-50 dark:bg-slate-900 dark:hover:bg-teal-950/70 border border-slate-200 dark:border-slate-700 hover:border-teal-300 dark:hover:border-teal-700 text-slate-700 dark:text-slate-200 hover:text-teal-800 dark:hover:text-teal-300 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                title={opt.title}
+              >
+                <Plus className="h-3 w-3 text-teal-600 dark:text-teal-400" />
+                <span>{opt.label}</span>
+              </button>
+            ))}
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-medium text-slate-500 mr-0.5">Reduce:</span>
-            <button
-              type="button"
-              disabled={!canReduceBy(15)}
-              onClick={() => handleAdjustDuration(-15)}
-              className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Reduce booking by 15 minutes"
-            >
-              <Minus className="h-3 w-3 text-amber-600" />
-              <span>-15m</span>
-            </button>
-            <button
-              type="button"
-              disabled={!canReduceBy(30)}
-              onClick={() => handleAdjustDuration(-30)}
-              className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Reduce booking by 30 minutes"
-            >
-              <Minus className="h-3 w-3 text-amber-600" />
-              <span>-30m</span>
-            </button>
-            <button
-              type="button"
-              disabled={!canReduceBy(60)}
-              onClick={() => handleAdjustDuration(-60)}
-              className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-300 text-slate-700 hover:text-amber-800 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Reduce booking by 1 hour"
-            >
-              <Minus className="h-3 w-3 text-amber-600" />
-              <span>-1 hr</span>
-            </button>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 mr-0.5">Reduce:</span>
+            {[
+              { mins: 15, label: "-15m", title: "Reduce booking by 15 minutes" },
+              { mins: 30, label: "-30m", title: "Reduce booking by 30 minutes" },
+              { mins: 60, label: "-1 hr", title: "Reduce booking by 1 hour" }
+            ].map((opt) => (
+              <button
+                key={`red-${opt.mins}`}
+                type="button"
+                disabled={!canReduceBy(opt.mins)}
+                onClick={() => handleAdjustDuration(-opt.mins)}
+                className="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-50 dark:bg-slate-900 dark:hover:bg-amber-950/70 border border-slate-200 dark:border-slate-700 hover:border-amber-300 dark:hover:border-amber-700 text-slate-700 dark:text-slate-200 hover:text-amber-800 dark:hover:text-amber-300 text-xs font-mono font-semibold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                title={opt.title}
+              >
+                <Minus className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                <span>{opt.label}</span>
+              </button>
+            ))}
           </div>
         </div>
 
@@ -326,7 +300,7 @@ export default function LiveCountdown({
           <button
             type="button"
             onClick={handleComplete}
-            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-slate-950 text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
             title="Finish ongoing session and mark settled"
           >
             <Check className="h-3.5 w-3.5" />

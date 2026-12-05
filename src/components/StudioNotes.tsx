@@ -91,35 +91,35 @@ export default function StudioNotes({
     switch (cat) {
       case "urgent":
         return {
-          bg: "bg-rose-50/60",
-          border: "border-rose-200",
-          accent: "text-rose-700",
+          bg: "bg-rose-50/60 dark:bg-rose-950/30",
+          border: "border-rose-200 dark:border-rose-900/70",
+          accent: "text-rose-700 dark:text-rose-400",
           label: "Urgent Audit",
-          icon: <Flame className="h-4 w-4 text-rose-600" />
+          icon: <Flame className="h-4 w-4 text-rose-600 dark:text-rose-400" />
         };
       case "maintenance":
         return {
-          bg: "bg-amber-50/60",
-          border: "border-amber-200",
-          accent: "text-amber-800",
+          bg: "bg-amber-50/60 dark:bg-amber-950/30",
+          border: "border-amber-200 dark:border-amber-900/70",
+          accent: "text-amber-800 dark:text-amber-300",
           label: "Rack Calibration",
-          icon: <Wrench className="h-4 w-4 text-amber-600" />
+          icon: <Wrench className="h-4 w-4 text-amber-600 dark:text-amber-400" />
         };
       case "modification":
         return {
-          bg: "bg-teal-50/60",
-          border: "border-teal-200",
-          accent: "text-teal-800",
+          bg: "bg-teal-50/60 dark:bg-teal-950/30",
+          border: "border-teal-200 dark:border-teal-900/70",
+          accent: "text-teal-800 dark:text-teal-300",
           label: "Studio Upgrade",
-          icon: <CheckSquare className="h-4 w-4 text-teal-600" />
+          icon: <CheckSquare className="h-4 w-4 text-teal-600 dark:text-teal-400" />
         };
       default:
         return {
-          bg: "bg-white",
-          border: "border-slate-200",
-          accent: "text-indigo-700",
+          bg: "bg-white dark:bg-slate-900",
+          border: "border-slate-200 dark:border-slate-800",
+          accent: "text-indigo-700 dark:text-indigo-400",
           label: "General Memo",
-          icon: <HelpCircle className="h-4 w-4 text-indigo-600" />
+          icon: <HelpCircle className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
         };
     }
   };
@@ -135,20 +135,20 @@ export default function StudioNotes({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 relative z-10">
       {/* LEFT COLUMN: NOTE CREATOR */}
-      <div className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm self-start">
-        <div className="flex items-center gap-3 mb-5 pb-3.5 border-b border-slate-200">
-          <div className="h-10 w-10 bg-teal-50 rounded-xl flex items-center justify-center border border-teal-200 shrink-0">
-            <StickyNote className="h-5 w-5 text-teal-600" />
+      <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm self-start transition-colors">
+        <div className="flex items-center gap-3 mb-5 pb-3.5 border-b border-slate-200 dark:border-slate-800">
+          <div className="h-10 w-10 bg-teal-50 dark:bg-teal-950/70 rounded-xl flex items-center justify-center border border-teal-200 dark:border-teal-800 shrink-0">
+            <StickyNote className="h-5 w-5 text-teal-600 dark:text-teal-400" />
           </div>
           <div>
-            <h2 className="text-lg font-bold tracking-tight text-slate-900">Scratchpad</h2>
-            <p className="text-xs text-slate-500">Hardware logs &amp; studio upgrades</p>
+            <h2 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">Scratchpad</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Hardware logs &amp; studio upgrades</p>
           </div>
         </div>
 
         <form onSubmit={handleCreateNote} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
               Note Subject / Title
             </label>
             <input
@@ -162,7 +162,7 @@ export default function StudioNotes({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
               Maintenance Category
             </label>
             <select
@@ -178,7 +178,7 @@ export default function StudioNotes({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
               Memo Details
             </label>
             <textarea
@@ -193,7 +193,7 @@ export default function StudioNotes({
 
           <button
             type="submit"
-            className="w-full bg-teal-600 hover:bg-teal-700 text-white py-2.5 rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+            className="w-full bg-teal-600 hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400 text-white dark:text-slate-950 py-2.5 rounded-xl text-xs sm:text-sm font-semibold shadow-sm transition-colors cursor-pointer flex items-center justify-center gap-1.5"
           >
             <Plus className="h-4 w-4" />
             <span>Save Memo Note</span>
@@ -204,7 +204,7 @@ export default function StudioNotes({
       {/* RIGHT COLUMN: STICKY NOTES CONSOLE */}
       <div className="lg:col-span-8 space-y-4">
         {/* FILTERS AND SEARCH */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3.5">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3.5">
           <div className="relative w-full md:w-72">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
@@ -224,8 +224,8 @@ export default function StudioNotes({
                 onClick={() => setActiveFilter(cat)}
                 className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors capitalize cursor-pointer border ${
                   activeFilter === cat
-                    ? "bg-teal-600 border-teal-600 text-white shadow-xs"
-                    : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                    ? "bg-teal-600 dark:bg-teal-500 border-teal-600 dark:border-teal-500 text-white dark:text-slate-950 shadow-xs"
+                    : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700"
                 }`}
               >
                 {cat === "All" ? "All Notes" : cat}
@@ -236,10 +236,10 @@ export default function StudioNotes({
 
         {/* STICKY NOTES GRID */}
         {filteredNotes.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center shadow-sm">
-            <AlertTriangle className="h-9 w-9 text-slate-400 mx-auto mb-3" />
-            <p className="text-sm text-slate-800 font-bold">Workspace scratchpad is empty</p>
-            <p className="text-xs text-slate-500 mt-1">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center shadow-sm">
+            <AlertTriangle className="h-9 w-9 text-slate-400 dark:text-slate-500 mx-auto mb-3" />
+            <p className="text-sm text-slate-800 dark:text-slate-100 font-bold">Workspace scratchpad is empty</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               No pending maintenance items match your current filter.
             </p>
           </div>
@@ -263,7 +263,7 @@ export default function StudioNotes({
                           {theme.label}
                         </span>
                       </div>
-                      <span className="text-[11px] font-mono text-slate-500">
+                      <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                         {new Date(note.updatedAt).toLocaleDateString("en-US", {
                           month: "short",
                           day: "numeric"
@@ -277,12 +277,12 @@ export default function StudioNotes({
                           type="text"
                           value={editingTitle}
                           onChange={(e) => setEditingTitle(e.target.value)}
-                          className="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-teal-600"
+                          className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-600"
                         />
                         <select
                           value={editingCategory}
                           onChange={(e) => setEditingCategory(e.target.value as any)}
-                          className="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-900 focus:outline-none focus:border-teal-600"
+                          className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-600"
                         >
                           <option value="general">General Memo</option>
                           <option value="maintenance">Rack Calibration</option>
@@ -293,33 +293,33 @@ export default function StudioNotes({
                           rows={4}
                           value={editingContent}
                           onChange={(e) => setEditingContent(e.target.value)}
-                          className="w-full px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-teal-600"
+                          className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-teal-600"
                         />
                       </div>
                     ) : (
                       <div className="space-y-1.5 text-left">
-                        <h4 className="text-sm font-bold text-slate-900 tracking-tight">{note.title}</h4>
-                        <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">
+                        <h4 className="text-sm font-bold text-slate-900 dark:text-white tracking-tight">{note.title}</h4>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
                           {note.content}
                         </p>
                       </div>
                     )}
                   </div>
 
-                  <div className="border-t border-slate-200/80 pt-3 flex items-center justify-between">
+                  <div className="border-t border-slate-200/80 dark:border-slate-800 pt-3 flex items-center justify-between">
                     {isEditing ? (
                       <div className="flex gap-2 w-full">
                         <button
                           type="button"
                           onClick={handleSaveEdit}
-                          className="flex-1 bg-teal-600 hover:bg-teal-700 text-white text-xs py-1.5 rounded-lg flex items-center justify-center gap-1 font-semibold transition-colors cursor-pointer"
+                          className="flex-1 bg-teal-600 hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400 text-white dark:text-slate-950 text-xs py-1.5 rounded-lg flex items-center justify-center gap-1 font-semibold transition-colors cursor-pointer"
                         >
                           <Check className="h-3.5 w-3.5" /> Save Changes
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingId(null)}
-                          className="px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900 rounded-lg transition-colors text-xs cursor-pointer flex items-center gap-1"
+                          className="px-2.5 py-1.5 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-lg transition-colors text-xs cursor-pointer flex items-center gap-1"
                         >
                           <X className="h-3.5 w-3.5" /> Cancel
                         </button>
@@ -329,7 +329,7 @@ export default function StudioNotes({
                         <button
                           type="button"
                           onClick={() => handleStartEdit(note)}
-                          className="text-xs text-slate-600 hover:text-teal-700 font-semibold transition-colors cursor-pointer"
+                          className="text-xs text-slate-600 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 font-semibold transition-colors cursor-pointer"
                         >
                           Edit note
                         </button>
@@ -337,7 +337,7 @@ export default function StudioNotes({
                         <button
                           type="button"
                           onClick={() => onDeleteNote(note.id)}
-                          className="p-1.5 rounded-lg bg-white/80 hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 hover:border-rose-200 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg bg-white/80 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 hover:border-rose-200 dark:hover:border-rose-800 transition-colors cursor-pointer"
                           title="Delete memo"
                         >
                           <Trash2 className="h-3.5 w-3.5" />

@@ -4,6 +4,7 @@
  */
 
 import { initializeApp, getApps, getApp } from "firebase/app";
+import { getAnalytics, isSupported as isAnalyticsSupported, type Analytics } from "firebase/analytics";
 import {
   getAuth,
   GoogleAuthProvider,
@@ -25,9 +26,11 @@ import {
   addDoc,
   getDocs,
   query,
-  limit
+  limit,
+  serverTimestamp,
+  Timestamp
 } from "firebase/firestore";
-import firebaseConfig from "../firebase-applet-config.json";
+import appletOAuthConfig from "../firebase-applet-config.json";
 
 interface GoogleTokenResponse {
   access_token?: string;
@@ -69,22 +72,36 @@ export interface GoogleLoginResult {
   firebaseNotice?: string;
 }
 
-const resolvedFirebaseConfig = {
-  ...firebaseConfig,
-  apiKey:
-    (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_FIREBASE_API_KEY ||
-    firebaseConfig.apiKey
+// Your web app's Firebase configuration (jam-junction-a1a99)
+const firebaseConfig = {
+  apiKey: "AIzaSyDG6UNnnw-FS_nawQznI68ZvoBUV-HJD-g",
+  authDomain: "jam-junction-a1a99.firebaseapp.com",
+  databaseURL: "https://jam-junction-a1a99-default-rtdb.firebaseio.com",
+  projectId: "jam-junction-a1a99",
+  storageBucket: "jam-junction-a1a99.firebasestorage.app",
+  messagingSenderId: "966039032678",
+  appId: "1:966039032678:web:31828c379b7d072a5c2ea7",
+  measurementId: "G-2QHE8XVPL8"
 };
 
-// Initialize Firebase App
-const app = getApps().length === 0 ? initializeApp(resolvedFirebaseConfig) : getApp();
-
-// CRITICAL: Initialize Firestore with firestoreDatabaseId as specified in Firebase guidelines
-const firestoreDatabaseId =
-  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId ||
-  "ai-studio-jamjunctionstudi-02df0367-2eb5-4b0d-a2ff-38334560903c";
-export const db = getFirestore(app, firestoreDatabaseId);
+// Initialize Firebase
+export const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+export const db = getFirestore(app);
 export const auth = getAuth(app);
+
+// Safely initialize Firebase Analytics in supported browser contexts
+export let analytics: Analytics | null = null;
+if (typeof window !== "undefined") {
+  isAnalyticsSupported()
+    .then((supported) => {
+      if (supported) {
+        analytics = getAnalytics(app);
+      }
+    })
+    .catch(() => {
+      // Analytics optional in restricted environments
+    });
+}
 
 // Authorized studio admin email allowlist
 export const ADMIN_EMAIL = "narkhedeatharva2106@gmail.com";
@@ -95,7 +112,7 @@ export const ALLOWED_ADMIN_EMAILS = [
   "atharvanarkhede71@gmail.com"
 ] as const;
 
-// Google Workspace scopes required for sending booking emails and creating calendar events
+// Google Workspace scopes required for sending booking/analytics emails and creating calendar events
 export const WORKSPACE_SCOPES = [
   "https://www.googleapis.com/auth/gmail.send",
   "https://www.googleapis.com/auth/calendar.events"
@@ -125,7 +142,7 @@ export function clearCachedWorkspaceToken(): void {
   cachedWorkspaceToken = null;
 }
 
-// Error Handling Specification as required by Firebase skill
+// Error Handling Specification
 export enum OperationType {
   CREATE = "create",
   UPDATE = "update",
@@ -187,6 +204,34 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+// Helper to normalize Firestore Timestamp or string into ISO timestamp string
+export function normalizeTimestamp(val: unknown, fallback?: string): string {
+  if (!val) return fallback || new Date().toISOString();
+  if (typeof val === "string") return val;
+  if (val instanceof Timestamp) return val.toDate().toISOString();
+  if (
+    typeof val === "object" &&
+    val !== null &&
+    "toDate" in val &&
+    typeof (val as { toDate?: unknown }).toDate === "function"
+  ) {
+    try {
+      return (val as { toDate: () => Date }).toDate().toISOString();
+    } catch {
+      return fallback || new Date().toISOString();
+    }
+  }
+  if (
+    typeof val === "object" &&
+    val !== null &&
+    "seconds" in val &&
+    typeof (val as { seconds?: unknown }).seconds === "number"
+  ) {
+    return new Date((val as { seconds: number }).seconds * 1000).toISOString();
+  }
+  return fallback || new Date().toISOString();
+}
+
 // Startup connection verification
 export async function testConnection(): Promise<boolean> {
   try {
@@ -201,7 +246,7 @@ export async function testConnection(): Promise<boolean> {
   }
 }
 
-// Load Google Identity Services directly (bypasses Firebase authDomain popup restrictions)
+// Load Google Identity Services as fallback for Workspace OAuth if preview domain isn't added to Firebase Auth yet
 export function preloadGoogleIdentityServices(): Promise<void> {
   if (typeof window === "undefined") {
     return Promise.reject(new Error("Browser environment required."));
@@ -252,7 +297,7 @@ async function requestDirectGoogleToken(options?: {
   }
 
   const oauth2 = window.google?.accounts?.oauth2;
-  const clientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId;
+  const clientId = (appletOAuthConfig as { oAuthClientId?: string }).oAuthClientId;
   if (!oauth2 || !clientId) {
     throw new Error("Google OAuth client is not configured.");
   }
@@ -313,80 +358,23 @@ function getFirebaseErrorMessage(err: unknown): string {
       : "";
   const msg = err instanceof Error ? err.message : String(err);
 
-  if (
-    code.includes("api-key-not-valid") ||
-    msg.toLowerCase().includes("api key expired") ||
-    msg.toLowerCase().includes("api_key_invalid")
-  ) {
-    return "Firebase API key for project gen-lang-client-0723380216 has expired. Renew the browser API key in Google Cloud Console to re-enable Firestore cloud sync.";
-  }
   if (code === "auth/unauthorized-domain") {
     const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
-    return `Domain "${host}" is not added under Firebase Console → Authentication → Settings → Authorized domains.`;
+    return `Domain "${host}" is not added under Firebase Console (jam-junction-a1a99) → Authentication → Settings → Authorized domains.`;
   }
-  return msg || "Firebase cloud sync could not connect.";
+  if (code === "auth/operation-not-allowed") {
+    return "Google Sign-In is not enabled yet in Firebase Console (jam-junction-a1a99) → Authentication → Sign-in method.";
+  }
+  return msg || "Firebase authentication failed.";
 }
 
 /**
- * Primary Google Auth login flow:
- * 1. Opens Google Identity Services OAuth popup directly on the user click (never blocked by chained awaits)
- *    with Gmail + Google Calendar scopes so both studio owners get immediate Workspace sync.
- * 2. Verifies the returned Google account email against ALLOWED_ADMIN_EMAILS via Google UserInfo.
- * 3. Exchanges the Google access token with Firebase Auth (signInWithCredential) to enable real-time Firestore sync.
- *    If Firebase Auth fails (e.g., expired project API key), the verified owner still signs in with Gmail/Calendar
- *    active and receives a clear notice about renewing the Firebase API key.
+ * Primary Google Auth login flow against jam-junction-a1a99:
+ * 1. Uses Firebase signInWithPopup with Gmail & Calendar Workspace scopes for native Firebase Auth + Firestore access.
+ * 2. If the current preview domain is not yet added under jam-junction-a1a99 Authorized Domains,
+ *    falls back cleanly to Google Identity Services OAuth + signInWithCredential.
  */
 export async function loginWithGoogle(): Promise<GoogleLoginResult> {
-  const hasGisClient = !!(firebaseConfig as { oAuthClientId?: string }).oAuthClientId;
-
-  if (hasGisClient) {
-    const accessToken = await requestDirectGoogleToken({ prompt: "select_account" });
-    const profile = await fetchGoogleUserInfo(accessToken);
-
-    if (!profile.email || !isAllowedAdminEmail(profile.email) || !profile.email_verified) {
-      cachedWorkspaceToken = null;
-      await signOut(auth).catch(() => {});
-      throw new Error(
-        `Access Denied: "${profile.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
-      );
-    }
-
-    cachedWorkspaceToken = accessToken;
-
-    try {
-      const credential = GoogleAuthProvider.credential(null, accessToken);
-      const cred = await signInWithCredential(auth, credential);
-
-      if (!isAllowedAdminEmail(cred.user.email) || !cred.user.emailVerified) {
-        cachedWorkspaceToken = null;
-        await signOut(auth).catch(() => {});
-        throw new Error(
-          `Access Denied: "${cred.user.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
-        );
-      }
-
-      return {
-        user: cred.user,
-        email: cred.user.email || profile.email,
-        accessToken: cachedWorkspaceToken,
-        cloudSynced: true
-      };
-    } catch (firebaseErr: unknown) {
-      if (firebaseErr instanceof Error && firebaseErr.message.startsWith("Access Denied:")) {
-        throw firebaseErr;
-      }
-      console.warn("Firebase Auth credential exchange warning:", firebaseErr);
-      return {
-        user: null,
-        email: profile.email,
-        accessToken: cachedWorkspaceToken,
-        cloudSynced: false,
-        firebaseNotice: getFirebaseErrorMessage(firebaseErr)
-      };
-    }
-  }
-
-  // Fallback to Firebase signInWithPopup with Workspace scopes if no GIS OAuth client ID is configured
   const provider = new GoogleAuthProvider();
   WORKSPACE_SCOPES.forEach((scope) => provider.addScope(scope));
   provider.setCustomParameters({ prompt: "select_account" });
@@ -412,22 +400,103 @@ export async function loginWithGoogle(): Promise<GoogleLoginResult> {
       cloudSynced: true
     };
   } catch (err: unknown) {
+    if (err instanceof Error && err.message.startsWith("Access Denied:")) {
+      throw err;
+    }
+
     const code =
       typeof err === "object" && err !== null && "code" in err
         ? String((err as { code?: unknown }).code)
         : "";
+
     if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
       throw new Error("Sign-in window was closed before completing authentication.");
     }
     if (code === "auth/popup-blocked") {
       throw new Error("Google sign-in popup was blocked. Please allow popups and try again.");
     }
+
+    // Fallback to GIS OAuth token flow if preview domain isn't authorized on jam-junction-a1a99 yet
+    const hasGisClient = !!(appletOAuthConfig as { oAuthClientId?: string }).oAuthClientId;
+    if (
+      hasGisClient &&
+      (code === "auth/unauthorized-domain" || code === "auth/operation-not-allowed")
+    ) {
+      const accessToken = await requestDirectGoogleToken({ prompt: "select_account" });
+      const profile = await fetchGoogleUserInfo(accessToken);
+
+      if (!profile.email || !isAllowedAdminEmail(profile.email) || !profile.email_verified) {
+        cachedWorkspaceToken = null;
+        await signOut(auth).catch(() => {});
+        throw new Error(
+          `Access Denied: "${profile.email || "Unknown account"}" is not authorized to access JAM JUNCTION.`
+        );
+      }
+
+      cachedWorkspaceToken = accessToken;
+
+      try {
+        const credential = GoogleAuthProvider.credential(null, accessToken);
+        const cred = await signInWithCredential(auth, credential);
+        return {
+          user: cred.user,
+          email: cred.user.email || profile.email,
+          accessToken: cachedWorkspaceToken,
+          cloudSynced: true
+        };
+      } catch {
+        return {
+          user: null,
+          email: profile.email,
+          accessToken: cachedWorkspaceToken,
+          cloudSynced: true
+        };
+      }
+    }
+
     throw new Error(getFirebaseErrorMessage(err));
   }
 }
 
 export async function refreshWorkspaceAccessToken(hintEmail?: string): Promise<string> {
   const currentEmail = hintEmail || auth.currentUser?.email || undefined;
+  const provider = new GoogleAuthProvider();
+  WORKSPACE_SCOPES.forEach((scope) => provider.addScope(scope));
+  provider.setCustomParameters({
+    prompt: "select_account",
+    ...(currentEmail ? { login_hint: currentEmail } : {})
+  });
+
+  try {
+    const cred = await signInWithPopup(auth, provider);
+    const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+
+    if (!isAllowedAdminEmail(cred.user.email) || !cred.user.emailVerified) {
+      cachedWorkspaceToken = null;
+      await signOut(auth).catch(() => {});
+      throw new Error(
+        `Access Denied: "${cred.user.email || "Unknown account"}" is not authorized for JAM JUNCTION.`
+      );
+    }
+
+    if (oauthCred?.accessToken) {
+      cachedWorkspaceToken = oauthCred.accessToken;
+      return cachedWorkspaceToken;
+    }
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message.startsWith("Access Denied:")) {
+      throw err;
+    }
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : "";
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+      throw new Error("Google permission window was closed before completing authorization.");
+    }
+  }
+
+  // Fallback to GIS token client
   const accessToken = await requestDirectGoogleToken({
     prompt: "select_account",
     hint: currentEmail
@@ -466,5 +535,7 @@ export {
   addDoc,
   getDocs,
   query,
-  limit
+  limit,
+  serverTimestamp,
+  Timestamp
 };

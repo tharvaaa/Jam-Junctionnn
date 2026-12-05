@@ -19,9 +19,11 @@ import {
   Sparkles,
   Layers,
   Phone,
-  Radio
+  Radio,
+  Pencil
 } from "lucide-react";
 import LiveCountdown from "./LiveCountdown";
+import EditBookingModal from "./EditBookingModal";
 
 interface DailyScheduleProps {
   bookings: Booking[];
@@ -39,8 +41,8 @@ export default function DailySchedule({
   onClearAllBookings
 }: DailyScheduleProps) {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
 
-  // Today's real local ISO date string
   const todayDateStr = useMemo(() => {
     const now = new Date();
     const yyyy = now.getFullYear();
@@ -49,12 +51,10 @@ export default function DailySchedule({
     return `${yyyy}-${mm}-${dd}`;
   }, []);
 
-  // Calendar Filter state: default to "all" so newly locked bookings immediately appear in the timeline
   const [selectedDate, setSelectedDate] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>("All");
 
-  // Format date helper for header view
   const formatDateFriendly = (dateStr: string) => {
     if (dateStr === "all") return "All Sessions (Full Timeline)";
     try {
@@ -70,7 +70,6 @@ export default function DailySchedule({
     }
   };
 
-  // Collect unique dates from actual bookings
   const bookingDates = useMemo(() => {
     const dates = new Set<string>();
     bookings.forEach((b) => {
@@ -79,7 +78,6 @@ export default function DailySchedule({
     return Array.from(dates).sort().reverse();
   }, [bookings]);
 
-  // Filtered Bookings list
   const filteredBookings = bookings.filter((b) => {
     const matchesDate = selectedDate === "all" || b.date === selectedDate;
     const matchesSearch =
@@ -92,7 +90,6 @@ export default function DailySchedule({
     return matchesDate && matchesSearch && matchesType;
   });
 
-  // Sort bookings: newest/upcoming sessions first
   const sortedBookings = [...filteredBookings].sort((a, b) => {
     if (selectedDate === "all") {
       const dateCmp = b.date.localeCompare(a.date);
@@ -105,28 +102,27 @@ export default function DailySchedule({
   const getStatusColor = (status: BookingStatus) => {
     switch (status) {
       case "Live Now":
-        return "bg-rose-50 border-rose-200 text-rose-700";
+        return "bg-rose-50 dark:bg-rose-950/70 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300";
       case "Up Next":
-        return "bg-amber-50 border-amber-200 text-amber-800";
+        return "bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300";
       case "Completed":
-        return "bg-emerald-50 border-emerald-200 text-emerald-700";
+        return "bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300";
       case "Cancelled":
-        return "bg-slate-100 border-slate-200 text-slate-500";
+        return "bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400";
     }
   };
 
   const getSessionTypeIcon = (type: BookingType) => {
     switch (type) {
       case "Jam":
-        return <Music className="h-3.5 w-3.5 text-teal-600" />;
+        return <Music className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />;
       case "Karaoke":
-        return <Mic2 className="h-3.5 w-3.5 text-amber-600" />;
+        return <Mic2 className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />;
       case "Recording":
-        return <FileAudio className="h-3.5 w-3.5 text-indigo-600" />;
+        return <FileAudio className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />;
     }
   };
 
-  // Helper to check if a booking was created within the last 15 minutes
   const isJustLocked = (createdAt?: string) => {
     if (!createdAt) return false;
     try {
@@ -141,18 +137,26 @@ export default function DailySchedule({
 
   return (
     <div className="space-y-5 relative z-10">
+      {editingBooking && onUpdateBooking && (
+        <EditBookingModal
+          booking={editingBooking}
+          onSave={onUpdateBooking}
+          onClose={() => setEditingBooking(null)}
+        />
+      )}
+
       {/* FILTER CARD */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4 transition-colors">
         <div className="flex flex-col lg:flex-row gap-3 items-start lg:items-center justify-between">
-          {/* Date Filter Preset Buttons (responsive flex-wrap, zero overflow) */}
+          {/* Date Filter Preset Buttons */}
           <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
             <button
               type="button"
               onClick={() => setSelectedDate("all")}
               className={`text-xs font-semibold px-3.5 py-2 rounded-xl border transition-colors cursor-pointer flex items-center gap-1.5 ${
                 selectedDate === "all"
-                  ? "bg-teal-600 border-teal-600 text-white shadow-xs"
-                  : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                  ? "bg-teal-600 dark:bg-teal-500 border-teal-600 dark:border-teal-500 text-white dark:text-slate-950 shadow-xs"
+                  : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
               }`}
             >
               <Layers className="h-3.5 w-3.5" />
@@ -164,8 +168,8 @@ export default function DailySchedule({
               onClick={() => setSelectedDate(todayDateStr)}
               className={`text-xs font-semibold px-3 py-2 rounded-xl border transition-colors cursor-pointer ${
                 selectedDate === todayDateStr
-                  ? "bg-teal-600 border-teal-600 text-white shadow-xs"
-                  : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                  ? "bg-teal-600 dark:bg-teal-500 border-teal-600 dark:border-teal-500 text-white dark:text-slate-950 shadow-xs"
+                  : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
               }`}
             >
               Today
@@ -178,8 +182,8 @@ export default function DailySchedule({
                 onClick={() => setSelectedDate(d)}
                 className={`text-xs font-mono font-semibold px-3 py-2 rounded-xl border transition-colors cursor-pointer ${
                   selectedDate === d
-                    ? "bg-teal-600 border-teal-600 text-white shadow-xs"
-                    : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100"
+                    ? "bg-teal-600 dark:bg-teal-500 border-teal-600 dark:border-teal-500 text-white dark:text-slate-950 shadow-xs"
+                    : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
                 }`}
               >
                 {d}
@@ -190,18 +194,18 @@ export default function DailySchedule({
           {/* Date Picker & Clear All Sessions Action */}
           <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto text-xs">
             <div className="flex items-center gap-2">
-              <span className="text-slate-500 font-medium">Filter Date:</span>
+              <span className="text-slate-500 dark:text-slate-400 font-medium">Filter Date:</span>
               <input
                 type="date"
                 value={selectedDate === "all" ? "" : selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value || "all")}
-                className="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-slate-900 focus:outline-none focus:border-teal-600 cursor-pointer text-xs font-mono"
+                className="bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-2.5 py-1.5 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-teal-600 cursor-pointer text-xs font-mono"
               />
               {selectedDate !== "all" && (
                 <button
                   type="button"
                   onClick={() => setSelectedDate("all")}
-                  className="text-xs text-teal-700 hover:underline font-semibold cursor-pointer"
+                  className="text-xs text-teal-700 dark:text-teal-400 hover:underline font-semibold cursor-pointer"
                 >
                   Reset
                 </button>
@@ -210,8 +214,8 @@ export default function DailySchedule({
 
             {onClearAllBookings &&
               (showClearConfirm ? (
-                <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 p-1.5 rounded-xl animate-fadeIn">
-                  <span className="text-xs text-rose-800 font-semibold px-1">Clear all?</span>
+                <div className="flex items-center gap-1.5 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 p-1.5 rounded-xl animate-fadeIn">
+                  <span className="text-xs text-rose-800 dark:text-rose-200 font-semibold px-1">Clear all?</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -225,7 +229,7 @@ export default function DailySchedule({
                   <button
                     type="button"
                     onClick={() => setShowClearConfirm(false)}
-                    className="px-2 py-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                    className="px-2 py-1 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                   >
                     No
                   </button>
@@ -235,7 +239,7 @@ export default function DailySchedule({
                   type="button"
                   onClick={() => setShowClearConfirm(true)}
                   disabled={bookings.length === 0}
-                  className="cursor-pointer bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="cursor-pointer bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 px-3 py-1.5 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   title="Clear all scheduled sessions"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -246,7 +250,7 @@ export default function DailySchedule({
         </div>
 
         {/* Search + Responsive Session Type Segmented Filter + Count */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-3 border-t border-slate-200">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
           <div className="md:col-span-5 relative">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <input
@@ -258,8 +262,7 @@ export default function DailySchedule({
             />
           </div>
 
-          {/* Type Filter Segmented Control — crisp 4-col grid fits mobile & desktop with zero overflow */}
-          <div className="md:col-span-5 grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <div className="md:col-span-5 grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
             {["All", "Jam", "Karaoke", "Recording"].map((type) => (
               <button
                 key={type}
@@ -267,8 +270,8 @@ export default function DailySchedule({
                 onClick={() => setSelectedTypeFilter(type)}
                 className={`text-xs font-semibold py-1.5 px-1 rounded-lg transition-colors cursor-pointer truncate ${
                   selectedTypeFilter === type
-                    ? "bg-white text-teal-700 shadow-xs ring-1 ring-slate-200"
-                    : "text-slate-600 hover:text-slate-900"
+                    ? "bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs ring-1 ring-slate-200 dark:ring-slate-700"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                 }`}
               >
                 {type}
@@ -276,10 +279,10 @@ export default function DailySchedule({
             ))}
           </div>
 
-          <div className="md:col-span-2 flex items-center justify-between md:justify-end gap-1.5 text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
-            <Filter className="h-3.5 w-3.5 text-teal-600 shrink-0" />
+          <div className="md:col-span-2 flex items-center justify-between md:justify-end gap-1.5 text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700">
+            <Filter className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
             <span>
-              Showing: <strong className="text-slate-900 font-bold tabular-nums">{sortedBookings.length}</strong>
+              Showing: <strong className="text-slate-900 dark:text-white font-bold tabular-nums">{sortedBookings.length}</strong>
             </span>
           </div>
         </div>
@@ -293,8 +296,8 @@ export default function DailySchedule({
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500"></span>
             </span>
-            <h3 className="text-xs font-bold tracking-wider uppercase text-rose-700 flex items-center gap-1.5">
-              <Radio className="h-3.5 w-3.5 text-rose-600" />
+            <h3 className="text-xs font-bold tracking-wider uppercase text-rose-700 dark:text-rose-400 flex items-center gap-1.5">
+              <Radio className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
               <span>Ongoing Live Sessions ({ongoingBookings.length})</span>
             </h3>
           </div>
@@ -303,24 +306,37 @@ export default function DailySchedule({
             {ongoingBookings.map((b) => (
               <div
                 key={`live-active-${b.id}`}
-                className="bg-white rounded-2xl p-4 sm:p-5 border border-rose-200 shadow-sm"
+                className="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-rose-200 dark:border-rose-900/70 shadow-sm"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3 pb-3 border-b border-slate-200">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3 pb-3 border-b border-slate-200 dark:border-slate-800">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-semibold bg-rose-50 text-rose-700 px-2.5 py-0.5 rounded-md border border-rose-200">
+                    <span className="text-xs font-semibold bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 px-2.5 py-0.5 rounded-md border border-rose-200 dark:border-rose-800">
                       {b.type} Session
                     </span>
-                    <h4 className="text-lg font-bold text-slate-900">{b.clientName}</h4>
+                    <h4 className="text-lg font-bold text-slate-900 dark:text-white">{b.clientName}</h4>
                   </div>
-                  {b.phoneNumber && (
-                    <a
-                      href={`tel:${b.phoneNumber}`}
-                      className="text-xs font-mono font-semibold text-emerald-700 hover:text-emerald-800 flex items-center gap-1.5 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200 w-fit"
-                    >
-                      <Phone className="h-3.5 w-3.5 text-emerald-600" />
-                      <span>{b.phoneNumber}</span>
-                    </a>
-                  )}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {b.phoneNumber && (
+                      <a
+                        href={`tel:${b.phoneNumber}`}
+                        className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 dark:hover:text-emerald-200 flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/60 px-3 py-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800 w-fit"
+                      >
+                        <Phone className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>{b.phoneNumber}</span>
+                      </a>
+                    )}
+                    {onUpdateBooking && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingBooking(b)}
+                        className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-teal-50 dark:bg-slate-800 dark:hover:bg-teal-950/70 text-slate-700 dark:text-slate-200 hover:text-teal-800 dark:hover:text-teal-300 border border-slate-200 dark:border-slate-700 hover:border-teal-300 dark:hover:border-teal-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                        title="Edit booking details"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <LiveCountdown
@@ -337,20 +353,20 @@ export default function DailySchedule({
       {/* TIMELINE LIST */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-bold text-slate-800">
-            Schedule — <span className="text-slate-500 font-medium">{formatDateFriendly(selectedDate)}</span>
+          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+            Schedule — <span className="text-slate-500 dark:text-slate-400 font-medium">{formatDateFriendly(selectedDate)}</span>
           </h3>
         </div>
 
         {sortedBookings.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center shadow-sm">
-            <AlertCircle className="h-9 w-9 text-slate-400 mx-auto mb-3" />
-            <p className="text-sm text-slate-800 font-bold">No sessions found for this filter</p>
-            <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center shadow-sm">
+            <AlertCircle className="h-9 w-9 text-slate-400 dark:text-slate-500 mx-auto mb-3" />
+            <p className="text-sm text-slate-800 dark:text-slate-100 font-bold">No sessions found for this filter</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
               Click{" "}
               <button
                 type="button"
-                className="text-teal-700 font-semibold hover:underline cursor-pointer"
+                className="text-teal-700 dark:text-teal-400 font-semibold hover:underline cursor-pointer"
                 onClick={() => setSelectedDate("all")}
               >
                 All Sessions
@@ -368,12 +384,12 @@ export default function DailySchedule({
                 <div
                   key={booking.id}
                   id={`booking-card-${booking.id}`}
-                  className={`bg-white rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border shadow-sm transition-colors ${
+                  className={`bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border shadow-sm transition-colors ${
                     isLive
-                      ? "border-rose-300 ring-1 ring-rose-100"
+                      ? "border-rose-300 dark:border-rose-800 ring-1 ring-rose-100 dark:ring-rose-950"
                       : justLocked
-                      ? "border-teal-300 ring-1 ring-teal-50"
-                      : "border-slate-200 hover:border-slate-300"
+                      ? "border-teal-300 dark:border-teal-700 ring-1 ring-teal-50 dark:ring-teal-950"
+                      : "border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700"
                   }`}
                 >
                   {/* Main Session Identity Info */}
@@ -381,26 +397,26 @@ export default function DailySchedule({
                     {/* Top Metadata Row */}
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       {justLocked && (
-                        <span className="px-2 py-0.5 rounded-md bg-teal-600 text-white text-[10px] font-bold uppercase tracking-wider flex items-center gap-1">
+                        <span className="px-2 py-0.5 rounded-md bg-teal-600 dark:bg-teal-500 text-white dark:text-slate-950 text-[10px] font-bold uppercase tracking-wider flex items-center gap-1">
                           <Sparkles className="h-3 w-3" /> New
                         </span>
                       )}
 
-                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 flex items-center gap-1.5 font-semibold text-slate-800">
+                      <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-100">
                         {getSessionTypeIcon(booking.type)}
                         <span>{booking.type}</span>
                       </span>
 
-                      <span className="font-mono font-medium text-slate-600 flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200 tabular-nums">
-                        <Calendar className="h-3.5 w-3.5 text-teal-600" />
+                      <span className="font-mono font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 tabular-nums">
+                        <Calendar className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
                         <span>{booking.date}</span>
                       </span>
 
-                      <span className="font-mono font-medium text-slate-700 flex items-center gap-1.5 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200 tabular-nums">
-                        <Clock className="h-3.5 w-3.5 text-teal-600" />
+                      <span className="font-mono font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/70 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 tabular-nums">
+                        <Clock className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
                         <span>{booking.hours}h</span>
                         {booking.timeSlot && !booking.timeSlot.includes("Session") && (
-                          <span className="text-slate-500">({booking.timeSlot})</span>
+                          <span className="text-slate-500 dark:text-slate-400">({booking.timeSlot})</span>
                         )}
                       </span>
 
@@ -415,26 +431,26 @@ export default function DailySchedule({
 
                     {/* Client / Band Name & Phone */}
                     <div className="space-y-1">
-                      <h4 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight break-words">
+                      <h4 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white tracking-tight break-words">
                         {booking.clientName}
                       </h4>
 
                       {booking.phoneNumber ? (
                         <a
                           href={`tel:${booking.phoneNumber}`}
-                          className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-emerald-700 hover:text-emerald-800 hover:underline"
+                          className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 hover:underline"
                           title="Click to dial client"
                         >
-                          <Phone className="h-3.5 w-3.5 text-emerald-600" />
+                          <Phone className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                           <span>{booking.phoneNumber}</span>
                         </a>
                       ) : (
-                        <span className="text-xs text-slate-400 block">No phone provided</span>
+                        <span className="text-xs text-slate-400 dark:text-slate-500 block">No phone provided</span>
                       )}
 
                       {booking.customRequests && (
-                        <p className="text-xs text-slate-600 mt-1.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                          <strong className="text-slate-800 text-[11px] uppercase tracking-wider block mb-0.5">
+                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 bg-slate-50 dark:bg-slate-800/70 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                          <strong className="text-slate-800 dark:text-slate-100 text-[11px] uppercase tracking-wider block mb-0.5">
                             Special Requests
                           </strong>
                           &ldquo;{booking.customRequests}&rdquo;
@@ -444,7 +460,7 @@ export default function DailySchedule({
 
                     {/* LIVE COUNTDOWN FOR ONGOING BOOKING */}
                     {isLive && (
-                      <div className="mt-2 pt-2 border-t border-slate-200">
+                      <div className="mt-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                         <LiveCountdown
                           booking={booking}
                           onUpdateBookingStatus={onUpdateBookingStatus}
@@ -456,14 +472,14 @@ export default function DailySchedule({
                     {/* Configured Equipment list */}
                     {booking.equipment && booking.equipment.length > 0 && (
                       <div>
-                        <span className="text-[11px] font-medium text-slate-500 block mb-1">
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block mb-1">
                           Assigned Gear &amp; Setup
                         </span>
                         <div className="flex flex-wrap gap-1.5">
                           {booking.equipment.map((eq) => (
                             <span
                               key={eq}
-                              className="bg-teal-50 border border-teal-200 text-teal-800 text-[11px] px-2 py-0.5 rounded-md font-medium"
+                              className="bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-300 text-[11px] px-2 py-0.5 rounded-md font-medium"
                             >
                               {eq}
                             </span>
@@ -474,22 +490,22 @@ export default function DailySchedule({
                   </div>
 
                   {/* Price Summary, Status Toggle, and Delete Action Row */}
-                  <div className="w-full md:w-auto pt-3 md:pt-0 border-t md:border-t-0 border-slate-200 flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-3 shrink-0">
+                  <div className="w-full md:w-auto pt-3 md:pt-0 border-t md:border-t-0 border-slate-200 dark:border-slate-800 flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-3 shrink-0">
                     <div className="text-left md:text-right">
-                      <span className="text-[11px] font-medium text-slate-500 block">Payout Value</span>
-                      <span className="text-xl sm:text-2xl font-extrabold font-mono text-slate-900 block tabular-nums">
+                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">Payout Value</span>
+                      <span className="text-xl sm:text-2xl font-extrabold font-mono text-slate-900 dark:text-white block tabular-nums">
                         ₹{booking.totalAmount.toLocaleString()}
                       </span>
-                      <span className="text-[11px] text-slate-500 font-mono block tabular-nums">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono block tabular-nums">
                         ₹{booking.finalRate}/hr &times; {booking.hours}h
                       </span>
                       {(booking.advancePaid || 0) > 0 && (
                         <div className="mt-1 inline-flex flex-wrap items-center md:justify-end gap-1.5 text-[11px] font-mono tabular-nums">
-                          <span className="text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
+                          <span className="text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded-md">
                             Adv ₹{(booking.advancePaid || 0).toLocaleString()}
                           </span>
                           {booking.status !== "Completed" && booking.status !== "Cancelled" && (
-                            <span className="text-amber-800 font-semibold bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-md">
+                            <span className="text-amber-800 dark:text-amber-300 font-semibold bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 px-1.5 py-0.5 rounded-md">
                               Bal ₹{Math.max(0, booking.totalAmount - (booking.advancePaid || 0)).toLocaleString()}
                             </span>
                           )}
@@ -497,8 +513,8 @@ export default function DailySchedule({
                       )}
                     </div>
 
-                    {/* Status update selector & Trash */}
-                    <div className="flex items-center gap-2">
+                    {/* Status update selector, Edit & Trash */}
+                    <div className="flex items-center gap-2 flex-wrap justify-end">
                       {booking.status !== "Completed" && booking.status !== "Cancelled" && (
                         <button
                           type="button"
@@ -507,22 +523,34 @@ export default function DailySchedule({
                             const next = booking.status === "Up Next" ? "Live Now" : "Completed";
                             onUpdateBookingStatus(booking.id, next);
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white border border-teal-200 text-xs font-semibold transition-colors cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-600 dark:bg-teal-950/70 dark:hover:bg-teal-500 text-teal-700 dark:text-teal-300 hover:text-white dark:hover:text-slate-950 border border-teal-200 dark:border-teal-800 text-xs font-semibold transition-colors cursor-pointer"
                         >
                           {booking.status === "Up Next" ? "Go Live" : "Complete ✓"}
                         </button>
                       )}
 
                       {booking.status === "Completed" && (
-                        <span className="text-xs text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-xl flex items-center gap-1 select-none">
+                        <span className="text-xs text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-2.5 py-1.5 rounded-xl flex items-center gap-1 select-none">
                           <Check className="h-3.5 w-3.5" /> Settled
                         </span>
                       )}
 
                       {booking.status === "Cancelled" && (
-                        <span className="text-xs text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-xl select-none">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 rounded-xl select-none">
                           Cancelled
                         </span>
+                      )}
+
+                      {onUpdateBooking && (
+                        <button
+                          type="button"
+                          title="Edit booking details"
+                          onClick={() => setEditingBooking(booking)}
+                          className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-teal-50 dark:bg-slate-800 dark:hover:bg-teal-950/70 border border-slate-200 dark:border-slate-700 hover:border-teal-300 dark:hover:border-teal-700 text-slate-700 dark:text-slate-200 hover:text-teal-800 dark:hover:text-teal-300 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                          <span>Edit</span>
+                        </button>
                       )}
 
                       <button
@@ -537,7 +565,7 @@ export default function DailySchedule({
                             onDeleteBooking(booking.id);
                           }
                         }}
-                        className="p-2 rounded-xl bg-white border border-slate-200 hover:border-rose-300 text-slate-500 hover:bg-rose-50 hover:text-rose-700 transition-colors cursor-pointer"
+                        className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-rose-300 dark:hover:border-rose-700 text-slate-500 dark:text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 hover:text-rose-700 dark:hover:text-rose-300 transition-colors cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
